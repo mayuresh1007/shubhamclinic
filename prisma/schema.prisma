@@ -1,0 +1,666 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+enum UserRole {
+  OWNER
+  DOCTOR
+  RECEPTIONIST
+  PHARMACIST
+  INVENTORY_MANAGER
+  ACCOUNTANT
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum ScheduleType {
+  OTC
+  H
+  H1
+  X
+}
+
+enum DosageForm {
+  TABLET
+  CAPSULE
+  SYRUP
+  SUSPENSION
+  INJECTION
+  DROPS
+  CREAM
+  OINTMENT
+  GEL
+  INHALER
+  SACHET
+  SPRAY
+  DEVICE
+  CONSUMABLE
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  CARD
+  BANK_TRANSFER
+  CREDIT
+  SPLIT
+}
+
+enum PaymentStatus {
+  PAID
+  PARTIAL
+  PENDING
+  REFUNDED
+}
+
+enum PrescriptionStatus {
+  PENDING
+  PARTIAL
+  DISPENSED
+  CANCELLED
+}
+
+enum InvoiceType {
+  SALE
+  RETURN
+}
+
+enum SyncStatus {
+  SYNCED
+  PENDING
+  CONFLICT
+}
+
+enum QueueType {
+  WALK_IN
+  APPOINTMENT
+}
+
+enum QueueStatus {
+  WAITING
+  IN_CONSULTATION
+  COMPLETED
+  CANCELLED
+}
+
+enum InstructionLanguage {
+  EN
+  MR
+  HI
+}
+
+enum PharmacyHandoffStatus {
+  DRAFT
+  PENDING
+  PARTIAL
+  DISPENSED
+  CANCELLED
+}
+
+enum AuditAction {
+  INVOICE_CREATED
+  INVOICE_RETURNED
+  STOCK_ADJUSTED
+  BATCH_CREATED
+  GRN_POSTED
+  CONSULTATION_CREATED
+  PRESCRIPTION_CREATED
+  PATIENT_CREATED
+  H1_RECORD_CREATED
+  H1_RECORD_UPDATED
+  USER_ROLE_CHANGED
+  USER_REVOKED
+}
+
+// ============================================================================
+// 1. tenants — Root clinic + pharmacy store entity (1 store per tenant)
+// ============================================================================
+
+model Tenant {
+  id                String   @id @default(cuid())
+  name              String
+  legalName         String
+  gstin             String   @unique
+  stateCode         String   @db.VarChar(2)
+  drugLicense20     String
+  drugLicense20B    String
+  drugLicense21     String
+  drugLicense21B    String
+  address           String
+  city              String
+  pincode           String   @db.VarChar(10)
+  phone             String
+  email             String?
+  currentFiscalYear String   @default("26-27") @db.VarChar(5)
+  invoicePrefix     String   @default("INV") @db.VarChar(10)
+  opdPrefix         String   @default("OPD") @db.VarChar(10)
+  lastInvoiceSeq    Int      @default(0)
+  lastOpdSeq        Int      @default(0)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  users                User[]
+  patients             Patient[]
+  consultations        Consultation[]
+  prescriptions        Prescription[]
+  distributors         Distributor[]
+  medicines            Medicine[]
+  inventoryBatches     InventoryBatch[]
+  purchaseInvoices     PurchaseInvoice[]
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+  salesInvoices        SalesInvoice[]
+  salesInvoiceItems    SalesInvoiceItem[]
+  scheduleH1Records    ScheduleH1Record[]
+  auditLogs            AuditLog[]
+
+  @@map("tenants")
+}
+
+// ============================================================================
+// 2. users — Staff accounts with 6 RBAC roles & tokenVersion revocation
+// ============================================================================
+
+model User {
+  id                  String   @id @default(cuid())
+  tenantId            String
+  email               String
+  passwordHash        String
+  fullName            String
+  role                UserRole
+  phone               String?
+  doctorQualification String?
+  medicalCouncilRegNo String?
+  tokenVersion        Int      @default(0)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  tenant                Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  doctorConsultations   Consultation[]     @relation("DoctorConsultations")
+  doctorPrescriptions   Prescription[]     @relation("DoctorPrescriptions")
+  createdPurchaseBills  PurchaseInvoice[]  @relation("PurchaseCreatedBy")
+  createdSalesInvoices  SalesInvoice[]     @relation("SalesCreatedBy")
+  recordedH1Entries     ScheduleH1Record[] @relation("H1RecordedBy")
+  auditLogs             AuditLog[]         @relation("AuditActor")
+
+  @@unique([tenantId, email])
+  @@index([tenantId, role])
+  @@index([tenantId, createdAt])
+  @@map("users")
+}
+
+// ============================================================================
+// 3. patients — Patient master with DPDP consent timestamp
+// ============================================================================
+
+model Patient {
+  id                String     @id @default(cuid())
+  tenantId          String
+  uhid              String
+  fullName          String
+  age               Int
+  gender            Gender
+  phone             String
+  address           String
+  relationLabel     String?
+  allergies         String[]   @default([])
+  chronicConditions String[]   @default([])
+  consentGivenAt    DateTime
+  consentVersion    String     @default("DPDP-v1")
+  clientTxnId       String?
+  syncStatus        SyncStatus @default(SYNCED)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  consultations Consultation[]
+  prescriptions Prescription[]
+  salesInvoices SalesInvoice[]
+
+  @@unique([tenantId, uhid])
+  @@unique([tenantId, clientTxnId])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, phone])
+  @@map("patients")
+}
+
+// ============================================================================
+// 4. consultations — OPD visits & GST-exempt (Entry 74) receipts
+// ============================================================================
+
+model Consultation {
+  id                          String        @id @default(cuid())
+  tenantId                    String
+  receiptNumber               String
+  fiscalYear                  String        @db.VarChar(5)
+  patientId                   String
+  doctorId                    String
+  tokenNumber                 Int           @default(1)
+  queueType                   QueueType     @default(WALK_IN)
+  queueStatus                 QueueStatus   @default(WAITING)
+  scheduledAt                 DateTime?
+  visitDate                   DateTime      @default(now())
+  chiefComplaint              String
+  diagnosis                   String?
+  vitalsJson                  Json?
+  consultationFee             Decimal       @db.Decimal(12, 2)
+  cashAmount                  Decimal       @db.Decimal(12, 2) @default(0)
+  upiAmount                   Decimal       @db.Decimal(12, 2) @default(0)
+  paymentMode                 PaymentMode   @default(CASH)
+  paymentStatus               PaymentStatus @default(PAID)
+  snapshotDoctorName          String
+  snapshotDoctorQualification String?
+  snapshotDoctorRegNo         String?
+  snapshotPatientName         String
+  clientTxnId                 String?
+  syncStatus                  SyncStatus    @default(SYNCED)
+  createdAt                   DateTime      @default(now())
+  updatedAt                   DateTime      @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor        User           @relation("DoctorConsultations", fields: [doctorId], references: [id], onDelete: Restrict)
+  prescription  Prescription?
+  salesInvoices SalesInvoice[]
+
+  @@unique([tenantId, fiscalYear, receiptNumber])
+  @@unique([tenantId, clientTxnId])
+  @@index([tenantId, visitDate])
+  @@index([tenantId, queueStatus, visitDate])
+  @@index([tenantId, doctorId, visitDate])
+  @@map("consultations")
+}
+
+// ============================================================================
+// 5. prescriptions — Clinic or walk-in Rx handoff to Pharmacy POS
+// ============================================================================
+
+model Prescription {
+  id                    String                @id @default(cuid())
+  tenantId              String
+  prescriptionNumber    String
+  consultationId        String?               @unique
+  patientId             String
+  doctorId              String
+  vitalsJson            Json?
+  diagnosis             String?
+  instructionLanguage   InstructionLanguage   @default(EN)
+  notes                 String?
+  imageUrl              String?
+  status                PrescriptionStatus    @default(PENDING)
+  pharmacyHandoffStatus PharmacyHandoffStatus @default(DRAFT)
+  sentToPharmacyAt      DateTime?
+  followUpDate          DateTime?             @db.Date
+  itemsJson             Json
+  clientTxnId           String?
+  syncStatus            SyncStatus            @default(SYNCED)
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  consultation  Consultation?  @relation(fields: [consultationId], references: [id], onDelete: Restrict)
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor        User           @relation("DoctorPrescriptions", fields: [doctorId], references: [id], onDelete: Restrict)
+  salesInvoices SalesInvoice[]
+
+  @@unique([tenantId, prescriptionNumber])
+  @@unique([tenantId, clientTxnId])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, pharmacyHandoffStatus, createdAt])
+  @@map("prescriptions")
+}
+
+// ============================================================================
+// 6. distributors — Wholesale suppliers for GRN & GSTR-2B ITC tracking
+// ============================================================================
+
+model Distributor {
+  id            String   @id @default(cuid())
+  tenantId      String
+  name          String
+  gstin         String
+  stateCode     String   @db.VarChar(2)
+  drugLicenseNo String
+  phone         String
+  email         String?
+  address       String
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purchaseInvoices PurchaseInvoice[]
+
+  @@unique([tenantId, gstin])
+  @@index([tenantId, name])
+  @@map("distributors")
+}
+
+// ============================================================================
+// 7. medicines — Tenant drug catalog with HSN, GST rate & strip conversions
+// ============================================================================
+
+model Medicine {
+  id                String       @id @default(cuid())
+  tenantId          String
+  skuCode           String
+  barcode           String?
+  brandName         String
+  genericName       String
+  manufacturer      String
+  composition       String
+  hsnCode           String       @db.VarChar(8)
+  gstRate           Decimal      @db.Decimal(5, 2)
+  scheduleType      ScheduleType @default(OTC)
+  dosageForm        DosageForm
+  packLabel         String
+  unitsPerStrip     Int
+  reorderLevelUnits Int          @default(20)
+  isActive          Boolean      @default(true)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  tenant               Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  batches              InventoryBatch[]
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+  salesInvoiceItems    SalesInvoiceItem[]
+  scheduleH1Records    ScheduleH1Record[]
+
+  @@unique([tenantId, skuCode])
+  @@index([tenantId, brandName])
+  @@index([tenantId, genericName])
+  @@index([tenantId, scheduleType])
+  @@index([tenantId, barcode])
+  @@map("medicines")
+}
+
+// ============================================================================
+// 8. inventory_batches — Integer base-unit stock for FEFO & expiry blocking
+// ============================================================================
+
+model InventoryBatch {
+  id                   String   @id @default(cuid())
+  tenantId             String
+  medicineId           String
+  batchNumber          String
+  expiryDate           DateTime @db.Date
+  mrpPerStrip          Decimal  @db.Decimal(12, 2)
+  unitMrp              Decimal  @db.Decimal(12, 2)
+  purchaseRatePerStrip Decimal  @db.Decimal(12, 2)
+  landedUnitCost       Decimal  @db.Decimal(12, 2)
+  initialUnits         Int
+  availableUnits       Int
+  isSample             Boolean  @default(false)
+  rackLocation         String?
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  tenant               Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  medicine             Medicine              @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+  salesInvoiceItems    SalesInvoiceItem[]
+  scheduleH1Records    ScheduleH1Record[]
+
+  @@unique([tenantId, medicineId, batchNumber])
+  @@index([tenantId, medicineId, expiryDate])
+  @@index([tenantId, expiryDate])
+  @@map("inventory_batches")
+}
+
+// ============================================================================
+// 9. purchase_invoices — Distributor GRN headers
+// ============================================================================
+
+model PurchaseInvoice {
+  id                String        @id @default(cuid())
+  tenantId          String
+  grnNumber         String
+  distributorId     String
+  supplierInvoiceNo String
+  invoiceDate       DateTime      @db.Date
+  isInterState      Boolean       @default(false)
+  subtotal          Decimal       @db.Decimal(12, 2)
+  taxableValue      Decimal       @db.Decimal(12, 2)
+  cgstAmount        Decimal       @db.Decimal(12, 2)
+  sgstAmount        Decimal       @db.Decimal(12, 2)
+  igstAmount        Decimal       @db.Decimal(12, 2)
+  roundOff          Decimal       @db.Decimal(12, 2)
+  grandTotal        Decimal       @db.Decimal(12, 2)
+  paymentStatus     PaymentStatus @default(PENDING)
+  notes             String?
+  clientTxnId       String?
+  syncStatus        SyncStatus    @default(SYNCED)
+  createdById       String
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  tenant      Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  distributor Distributor           @relation(fields: [distributorId], references: [id], onDelete: Restrict)
+  createdBy   User                  @relation("PurchaseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  items       PurchaseInvoiceItem[]
+
+  @@unique([tenantId, grnNumber])
+  @@unique([tenantId, clientTxnId])
+  @@index([tenantId, invoiceDate])
+  @@index([tenantId, distributorId, invoiceDate])
+  @@map("purchase_invoices")
+}
+
+// ============================================================================
+// 10. purchase_invoice_items — GRN lines with free-scheme & sample tracking
+// ============================================================================
+
+model PurchaseInvoiceItem {
+  id                String   @id @default(cuid())
+  tenantId          String
+  purchaseInvoiceId String
+  medicineId        String
+  batchId           String
+  paidUnits         Int
+  freeUnits         Int      @default(0)
+  isSample          Boolean  @default(false)
+  totalInvoiceCost  Decimal  @db.Decimal(12, 2)
+  landedUnitCost    Decimal  @db.Decimal(12, 2)
+  mrpPerStrip       Decimal  @db.Decimal(12, 2)
+  gstRate           Decimal  @db.Decimal(5, 2)
+  taxableValue      Decimal  @db.Decimal(12, 2)
+  cgstAmount        Decimal  @db.Decimal(12, 2)
+  sgstAmount        Decimal  @db.Decimal(12, 2)
+  igstAmount        Decimal  @db.Decimal(12, 2)
+  lineTotal         Decimal  @db.Decimal(12, 2)
+  createdAt         DateTime @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purchaseInvoice PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Restrict)
+  medicine        Medicine        @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  batch           InventoryBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, purchaseInvoiceId])
+  @@index([tenantId, medicineId])
+  @@map("purchase_invoice_items")
+}
+
+// ============================================================================
+// 11. sales_invoices — Rule 65 retail/B2B pharmacy invoices (never hard-deleted)
+// ============================================================================
+
+model SalesInvoice {
+  id                          String      @id @default(cuid())
+  tenantId                    String
+  invoiceNumber               String
+  fiscalYear                  String      @db.VarChar(5)
+  invoiceType                 InvoiceType @default(SALE)
+  originalInvoiceId           String?
+  patientId                   String?
+  consultationId              String?
+  prescriptionId              String?
+  isInterState                Boolean     @default(false)
+  customerGstin               String?
+  paymentMode                 PaymentMode @default(CASH)
+  taxableValue                Decimal     @db.Decimal(12, 2)
+  discountAmount              Decimal     @db.Decimal(12, 2) @default(0)
+  cgstAmount                  Decimal     @db.Decimal(12, 2)
+  sgstAmount                  Decimal     @db.Decimal(12, 2)
+  igstAmount                  Decimal     @db.Decimal(12, 2)
+  roundOff                    Decimal     @db.Decimal(12, 2)
+  grandTotal                  Decimal     @db.Decimal(12, 2)
+  // Immutable Rule 65 legal snapshots
+  snapshotStoreName           String
+  snapshotStoreGstin          String
+  snapshotDl20                String
+  snapshotDl20B               String
+  snapshotDl21                String
+  snapshotDl21B               String
+  snapshotPatientName         String?
+  snapshotPatientAge          Int?
+  snapshotPatientAddress      String?
+  snapshotDoctorName          String?
+  snapshotDoctorQualification String?
+  snapshotDoctorRegNo         String?
+  isFinalized                 Boolean     @default(true)
+  finalizedAt                 DateTime    @default(now())
+  clientTxnId                 String?
+  syncStatus                  SyncStatus  @default(SYNCED)
+  createdById                 String
+  createdAt                   DateTime    @default(now())
+  updatedAt                   DateTime    @updatedAt
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  originalInvoice   SalesInvoice?      @relation("InvoiceReturns", fields: [originalInvoiceId], references: [id], onDelete: Restrict)
+  returns           SalesInvoice[]     @relation("InvoiceReturns")
+  patient           Patient?           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  consultation      Consultation?      @relation(fields: [consultationId], references: [id], onDelete: Restrict)
+  prescription      Prescription?      @relation(fields: [prescriptionId], references: [id], onDelete: Restrict)
+  createdBy         User               @relation("SalesCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  items             SalesInvoiceItem[]
+  scheduleH1Records ScheduleH1Record[]
+
+  @@unique([tenantId, fiscalYear, invoiceNumber])
+  @@unique([tenantId, clientTxnId])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, invoiceType, createdAt])
+  @@map("sales_invoices")
+}
+
+// ============================================================================
+// 12. sales_invoice_items — Line snapshots (HSN, Batch, Expiry, MRP, units)
+// ============================================================================
+
+model SalesInvoiceItem {
+  id                    String   @id @default(cuid())
+  tenantId              String
+  salesInvoiceId        String
+  medicineId            String
+  batchId               String
+  qtyUnits              Int
+  isLoose               Boolean  @default(false)
+  // Immutable Rule 65 line snapshots
+  snapshotMedicineName  String
+  snapshotHsnCode       String   @db.VarChar(8)
+  snapshotBatchNumber   String
+  snapshotExpiryDate    DateTime @db.Date
+  snapshotUnitsPerStrip Int
+  snapshotMrpPerStrip   Decimal  @db.Decimal(12, 2)
+  unitMrp               Decimal  @db.Decimal(12, 2)
+  unitBilledPrice       Decimal  @db.Decimal(12, 2)
+  discountAmount        Decimal  @db.Decimal(12, 2) @default(0)
+  gstRate               Decimal  @db.Decimal(5, 2)
+  taxableValue          Decimal  @db.Decimal(12, 2)
+  cgstAmount            Decimal  @db.Decimal(12, 2)
+  sgstAmount            Decimal  @db.Decimal(12, 2)
+  igstAmount            Decimal  @db.Decimal(12, 2)
+  lineTotal             Decimal  @db.Decimal(12, 2)
+  createdAt             DateTime @default(now())
+
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  salesInvoice     SalesInvoice      @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+  medicine         Medicine          @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  batch            InventoryBatch    @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  scheduleH1Record ScheduleH1Record?
+
+  @@index([tenantId, salesInvoiceId])
+  @@index([tenantId, medicineId])
+  @@map("sales_invoice_items")
+}
+
+// ============================================================================
+// 13. schedule_h1_register — Statutory Schedule H1 register (append-only)
+// ============================================================================
+
+model ScheduleH1Record {
+  id                   String     @id @default(cuid())
+  tenantId             String
+  salesInvoiceId       String
+  salesInvoiceItemId   String     @unique
+  medicineId           String
+  batchId              String
+  // Immutable compliance snapshots
+  patientName          String
+  patientAge           Int
+  patientAddress       String
+  doctorName           String
+  doctorQualification  String
+  doctorRegNo          String
+  medicineName         String
+  batchNumber          String
+  dispensedQtyUnits    Int
+  dispensedAt          DateTime   @default(now())
+  prescriptionImageUrl String?
+  recordedById         String
+  clientTxnId          String?
+  syncStatus           SyncStatus @default(SYNCED)
+  createdAt            DateTime   @default(now())
+
+  tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  salesInvoice     SalesInvoice     @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+  salesInvoiceItem SalesInvoiceItem @relation(fields: [salesInvoiceItemId], references: [id], onDelete: Restrict)
+  medicine         Medicine         @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  batch            InventoryBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  recordedBy       User             @relation("H1RecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, clientTxnId])
+  @@index([tenantId, dispensedAt])
+  @@index([tenantId, medicineName])
+  @@map("schedule_h1_register")
+}
+
+// ============================================================================
+// 14. audit_logs — Append-only audit trail for invoices, returns, stock & H1
+// ============================================================================
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  tenantId   String
+  actorId    String?
+  actorRole  UserRole?
+  action     AuditAction
+  entityType String
+  entityId   String
+  beforeJson Json?
+  afterJson  Json?
+  reason     String?
+  ipAddress  String?
+  createdAt  DateTime    @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  actor  User?  @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, entityType, entityId])
+  @@map("audit_logs")
+}

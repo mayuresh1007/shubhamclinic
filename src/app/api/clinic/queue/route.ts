@@ -1,0 +1,209 @@
+import { Prisma, UserRole } from "@prisma/client";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { DomainError, withPermission } from "@/lib/auth/api-guard";
+import { paiseToRupees } from "@/lib/domain/billing-math";
+import { formatSequentialDocNumber, getIndianFiscalYear } from "@/lib/domain/invoice-number";
+import { calculateOpdConsultationBilling } from "@/lib/domain/opd-billing";
+import { createQueueTokenSchema } from "@/lib/validation/clinic";
+
+function getUtcDayBounds(dateStr?: string | null) {
+  const base = dateStr ? new Date(`${dateStr}T00:00:00.000Z`) : new Date();
+  const start = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate(), 0, 0, 0));
+  const end = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate(), 23, 59, 59, 999));
+  return { start, end };
+}
+
+export const GET = withPermission(
+  "consultations:write",
+  async ({ session, tenantScope }, request: Request) => {
+    const { searchParams } = new URL(request.url);
+    const { start, end } = getUtcDayBounds(searchParams.get("date"));
+
+    const [consultations, doctors, tenant] = await Promise.all([
+      prisma.consultation.findMany({
+        where: tenantScope({
+          visitDate: { gte: start, lte: end },
+        }),
+        orderBy: [{ tokenNumber: "asc" }, { createdAt: "asc" }],
+        include: {
+          patient: {
+            select: {
+              id: true,
+              uhid: true,
+              fullName: true,
+              age: true,
+              gender: true,
+              phone: true,
+              relationLabel: true,
+              allergies: true,
+              chronicConditions: true,
+            },
+          },
+          doctor: {
+            select: {
+              id: true,
+              fullName: true,
+              doctorQualification: true,
+              medicalCouncilRegNo: true,
+            },
+          },
+          prescription: {
+            select: {
+              id: true,
+              prescriptionNumber: true,
+              pharmacyHandoffStatus: true,
+              status: true,
+            },
+          },
+        },
+      }),
+      prisma.user.findMany({
+        where: tenantScope({ role: UserRole.DOCTOR, isActive: true }),
+        select: {
+          id: true,
+          fullName: true,
+          doctorQualification: true,
+          medicalCouncilRegNo: true,
+        },
+        orderBy: { fullName: "asc" },
+      }),
+      prisma.tenant.findUnique({
+        where: { id: session.tenantId },
+        select: {
+          id: true,
+          name: true,
+          opdPrefix: true,
+          currentFiscalYear: true,
+        },
+      }),
+    ]);
+
+    return NextResponse.json({ consultations, doctors, tenant });
+  },
+);
+
+export const POST = withPermission(
+  "consultations:write",
+  async ({ session, tenantScope }, request: Request) => {
+    const body = await request.json();
+    const input = createQueueTokenSchema.parse(body);
+
+    let billing;
+    try {
+      billing = calculateOpdConsultationBilling({
+        consultationFeeRupees: input.consultationFee,
+        paymentMode: input.paymentMode,
+        cashAmountRupees: input.cashAmount,
+        upiAmountRupees: input.upiAmount,
+      });
+    } catch (error) {
+      throw new DomainError(error instanceof Error ? error.message : "Invalid OPD payment split.", 400);
+    }
+
+    const consultation = await prisma.$transaction(async (tx) => {
+      if (input.clientTxnId) {
+        const existing = await tx.consultation.findUnique({
+          where: {
+            tenantId_clientTxnId: {
+              tenantId: session.tenantId,
+              clientTxnId: input.clientTxnId,
+            },
+          },
+        });
+        if (existing) {
+          return existing;
+        }
+      }
+
+      const [patient, doctor] = await Promise.all([
+        tx.patient.findFirst({
+          where: tenantScope({ id: input.patientId }),
+        }),
+        tx.user.findFirst({
+          where: tenantScope({ id: input.doctorId, role: UserRole.DOCTOR, isActive: true }),
+        }),
+      ]);
+
+      if (!patient) {
+        throw new DomainError("Patient not found in this clinic.", 404);
+      }
+      if (!doctor) {
+        throw new DomainError("Doctor not found in this clinic.", 404);
+      }
+
+      const currentFy = getIndianFiscalYear();
+      const currentTenant = await tx.tenant.findUniqueOrThrow({
+        where: { id: session.tenantId },
+      });
+
+      const nextOpdSeq = currentTenant.currentFiscalYear === currentFy ? currentTenant.lastOpdSeq + 1 : 1;
+      await tx.tenant.update({
+        where: { id: session.tenantId },
+        data: {
+          currentFiscalYear: currentFy,
+          lastOpdSeq: nextOpdSeq,
+        },
+      });
+
+      const receiptNumber = formatSequentialDocNumber(currentTenant.opdPrefix, currentFy, nextOpdSeq);
+
+      const { start, end } = getUtcDayBounds();
+      const maxTokenAgg = await tx.consultation.aggregate({
+        where: tenantScope({ visitDate: { gte: start, lte: end } }),
+        _max: { tokenNumber: true },
+      });
+      const tokenNumber = (maxTokenAgg._max.tokenNumber ?? 0) + 1;
+
+      const created = await tx.consultation.create({
+        data: {
+          tenantId: session.tenantId,
+          receiptNumber,
+          fiscalYear: currentFy,
+          patientId: patient.id,
+          doctorId: doctor.id,
+          tokenNumber,
+          queueType: input.queueType,
+          queueStatus: "WAITING",
+          scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
+          chiefComplaint: input.chiefComplaint,
+          vitalsJson: input.vitals ? (input.vitals as Prisma.InputJsonValue) : Prisma.JsonNull,
+          consultationFee: new Prisma.Decimal(paiseToRupees(billing.consultationFeePaise)),
+          cashAmount: new Prisma.Decimal(paiseToRupees(billing.cashPaise)),
+          upiAmount: new Prisma.Decimal(paiseToRupees(billing.upiPaise)),
+          paymentMode: input.paymentMode,
+          paymentStatus: billing.paymentStatus,
+          snapshotDoctorName: doctor.fullName,
+          snapshotDoctorQualification: doctor.doctorQualification,
+          snapshotDoctorRegNo: doctor.medicalCouncilRegNo,
+          snapshotPatientName: patient.fullName,
+          clientTxnId: input.clientTxnId ?? null,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenantId: session.tenantId,
+          actorId: session.userId,
+          actorRole: session.role,
+          action: "CONSULTATION_CREATED",
+          entityType: "consultations",
+          entityId: created.id,
+          afterJson: {
+            receiptNumber,
+            tokenNumber,
+            queueType: input.queueType,
+            gstExemptEntry74: true,
+            fee: paiseToRupees(billing.consultationFeePaise),
+            cash: paiseToRupees(billing.cashPaise),
+            upi: paiseToRupees(billing.upiPaise),
+          },
+        },
+      });
+
+      return created;
+    });
+
+    return NextResponse.json({ consultation }, { status: 201 });
+  },
+);

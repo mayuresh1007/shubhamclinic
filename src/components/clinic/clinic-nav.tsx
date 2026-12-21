@@ -1,0 +1,103 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { LogOut, PackagePlus, Pill, ShieldAlert, Stethoscope } from "lucide-react";
+import type { UserRole } from "@prisma/client";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+
+const NAV_LINKS = [
+  {
+    href: "/clinic",
+    label: "Clinic OPD",
+    icon: Stethoscope,
+    roles: ["OWNER", "DOCTOR", "RECEPTIONIST"] as const,
+  },
+  {
+    href: "/pharmacy",
+    label: "Pharmacy POS",
+    icon: Pill,
+    roles: ["OWNER", "PHARMACIST"] as const,
+  },
+  {
+    href: "/pharmacy/grn",
+    label: "Purchase GRN",
+    icon: PackagePlus,
+    roles: ["OWNER", "INVENTORY_MANAGER"] as const,
+  },
+  {
+    href: "/pharmacy/h1-register",
+    label: "H1 Register",
+    icon: ShieldAlert,
+    roles: ["OWNER", "PHARMACIST", "DOCTOR", "INVENTORY_MANAGER", "ACCOUNTANT"] as const,
+  },
+] as const;
+
+export function ClinicNav({
+  fullName,
+  role,
+}: {
+  fullName: string;
+  role: UserRole;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }
+
+  return (
+    <header className="print:hidden border-b border-slate-200 bg-white">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center gap-4">
+          <Link href="/" className="flex items-center gap-2 font-semibold text-slate-900">
+            <Stethoscope className="h-5 w-5 text-teal-700" />
+            <span>Aarogya Care</span>
+          </Link>
+
+          <nav className="flex flex-wrap items-center gap-1" aria-label="Main workspace">
+            {NAV_LINKS.filter((item) =>
+              (item.roles as readonly UserRole[]).includes(role),
+            ).map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                item.href === "/pharmacy"
+                  ? pathname === "/pharmacy" || pathname.startsWith("/pharmacy/invoices")
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                    isActive
+                      ? "bg-teal-50 text-teal-800"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="hidden text-right sm:block">
+            <div className="text-sm font-medium text-slate-900">{fullName}</div>
+            <div className="text-xs text-slate-500">{role}</div>
+          </div>
+          <Badge className="sm:hidden">{role}</Badge>
+          <Button variant="outline" size="sm" onClick={handleLogout}>
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Sign out</span>
+          </Button>
+        </div>
+      </div>
+    </header>
+  );
+}

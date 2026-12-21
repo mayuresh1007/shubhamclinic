@@ -1,0 +1,160 @@
+# Clinic & Medical Store Management Software — Technical Architecture
+
+> **Maintained Document:** Any code change affecting database models, auth/RBAC, domain calculations, API contracts, or routes must update this document alongside [USER_GUIDE.md](./USER_GUIDE.md) (see [AGENTS.md](../AGENTS.md)).
+
+---
+
+## 1. Tech Stack & Repository Layout
+
+- **Framework:** Next.js 15 (`App Router`, React 19, TypeScript strict mode with `noUncheckedIndexedAccess: true`)
+- **Styling / UI:** Tailwind CSS v4 + custom Shadcn-style UI primitives (`src/components/ui/*`), Lucide icons, TanStack React Query (`src/components/providers.tsx`)
+- **Database & ORM:** PostgreSQL (Neon) + Prisma 6 (`prisma/schema.prisma`)
+- **Validation:** Zod (`src/lib/validation/*`) enforced at every API route boundary
+- **Testing:** Vitest (`vitest.config.ts`) — note: `package.json` uses a Rollup WASM override (`"rollup": "npm:@rollup/wasm-node@4.71.1"`) for Windows Application Control compatibility
+
+```text
+prisma/
+  schema.prisma             # 14 core multi-tenant tables + enums
+  seed.ts                   # Demo tenant, 6 RBAC users, 2 distributors, 50 medicines, batches & samples
+  seed-data/medicines.ts    # 50 realistic Indian medicines (OTC/H/H1, 0/5/12/18% GST)
+  migrations/               # 0001_init, 0002_clinic_opd_erx
+src/
+  middleware.ts             # Edge HMAC session gate + verified header injection
+  app/
+    page.tsx                # Landing overview
+    login/page.tsx          # Staff authentication UI
+    clinic/...              # Clinic OPD, Entry 74 Receipt print, Smart e-Rx & print
+    pharmacy/...            # Pharmacy POS, Purchase GRN, H1 Register, 80mm/A5 invoice print
+    api/...                 # 17 route handlers grouped under auth/, patients/, clinic/, pharmacy/
+  components/
+    clinic/                 # clinic-nav, opd-workspace, erx-builder, print-controls
+    pharmacy/               # pos-workspace, grn-workspace, schedule-h1-modal, invoice-print-controls
+    ui/                     # badge, button, card, input, label
+  lib/
+    db.ts                   # Singleton PrismaClient
+    auth/                   # password, session, edge-session, server-session, rbac, api-guard
+    domain/                 # billing-math, fefo, invoice-number, opd-billing, erx-templates
+    pharmacy/               # pos-domain, grn-domain + __tests__/
+    validation/             # compliance, clinic, pharmacy
+```
+
+---
+
+## 2. Security, Multi-Tenancy & RBAC Architecture
+
+### 2.1 Dual-Layer Session Authentication
+1. **Password Hashing** ([password.ts](file:///d:/Ai/medical/src/lib/auth/password.ts)): `node:crypto` `scrypt` per-user salt stored as `scrypt$...` and verified via timing-safe comparison.
+2. **Stateless Cookie + DB Revocation** ([session.ts](file:///d:/Ai/medical/src/lib/auth/session.ts), [edge-session.ts](file:///d:/Ai/medical/src/lib/auth/edge-session.ts), [server-session.ts](file:///d:/Ai/medical/src/lib/auth/server-session.ts)):
+   - `POST /api/auth/login` sets an HTTP-only HMAC-SHA256 cookie `cm_session` (`12h` TTL) signed with `SESSION_SECRET` containing `{ userId, tenantId, role, tokenVersion, iat, exp }`.
+   - **Edge Layer** ([middleware.ts](file:///d:/Ai/medical/src/middleware.ts)): Uses Web Crypto `HMAC-SHA256` (`verifySessionTokenEdge`) on `/clinic/:path*`, `/pharmacy/:path*`, `/api/clinic/:path*`, `/api/patients/:path*`, and `/api/pharmacy/:path*`. Rejects unauthenticated requests (`401` for API, `307 -> /login?next=...` for pages) and attaches `x-verified-user-id`, `x-verified-tenant-id`, and `x-verified-role`.
+   - **Server/DB Layer** (`getVerifiedServerSession`): Re-verifies HMAC signature, fetches the user scoped to `payload.tenantId`, confirms `isActive: true` and `user.tokenVersion === payload.tokenVersion` (enabling immediate session revocation).
+
+### 2.2 Server-Side RBAC & Tenant Isolation ([rbac.ts](file:///d:/Ai/medical/src/lib/auth/rbac.ts), [api-guard.ts](file:///d:/Ai/medical/src/lib/auth/api-guard.ts))
+- Route handlers wrap logic in `withPermission(permission, handler)` or `withAnyPermission(permissions, handler)`.
+- `tenantScope(where)` calls `scopeToTenant(session, where)`, forcibly overwriting `tenantId` with `session.tenantId` so request payloads can never spoof another tenant.
+- **Permissions Matrix:**
+  - `OWNER`: all 14 permissions (including `purchase_rates:read`, `tenant:manage`, `users:manage`)
+  - `DOCTOR`: `patients:write`, `consultations:write`, `prescriptions:write`, `h1_register:read`
+  - `RECEPTIONIST`: `patients:write`, `consultations:write`
+  - `PHARMACIST`: `pos:bill`, `pos:return`, `h1_register:read`, `h1_register:write`
+  - `INVENTORY_MANAGER`: `inventory:grn`, `inventory:adjust`, `h1_register:read`
+  - `ACCOUNTANT`: `reports:gst`, `h1_register:read`, `audit_logs:read`
+- `purchase_rates:read` is strictly `OWNER`-only (`src/app/api/pharmacy/grn/route.ts` masks financial cost columns for non-Owners; `/api/pharmacy/catalog` never queries or returns `purchaseRatePerStrip` / `landedUnitCost`).
+- `maskPhone(phone)` masks patient mobile numbers in audit logs (`******2345`).
+
+---
+
+## 3. PostgreSQL & Prisma Data Model (14 Core Tables)
+
+Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All transactional/master tables include `tenantId` with leading composite indexes (`@@index([tenantId, ...])`), `Decimal(12, 2)` for currency, `Int` for base stock units, and `clientTxnId` + `syncStatus` (`SYNCED` / `PENDING` / `CONFLICT`) for offline sync readiness:
+
+1. **`tenants`** (`Tenant`): Clinic & store profile, `gstin`, `stateCode` (`27`), `drugLicense20`/`20B`/`21`/`21B`, fiscal prefixes (`INV`, `OPD`).
+2. **`users`** (`User`): Staff accounts, `role`, `doctorQualification`, `medicalCouncilRegNo`, `tokenVersion`.
+3. **`patients`** (`Patient`): `uhid`, demographics, `relationLabel`, `allergies[]`, `chronicConditions[]`, DPDP `consentGivenAt` & `consentVersion`.
+4. **`consultations`** (`Consultation`): Token queue (`tokenNumber`, `queueType`, `queueStatus`), vitals/diagnosis, GST-exempt `consultationFee`, `cashAmount`, `upiAmount`, `paymentMode`, doctor & patient snapshots.
+5. **`prescriptions`** (`Prescription`): `prescriptionNumber` (`RX/YY-YY/xxxxx`), `vitalsJson`, `diagnosis`, `instructionLanguage` (`EN`/`MR`/`HI`), `itemsJson`, `pharmacyHandoffStatus` (`DRAFT` → `PENDING` → `DISPENSED`), `sentToPharmacyAt`, `followUpDate`.
+6. **`distributors`** (`Distributor`): Wholesale suppliers (`gstin`, `stateCode`, `drugLicenseNo`).
+7. **`medicines`** (`Medicine`): Catalog with `skuCode`, `barcode`, `brandName`, `genericName`, `hsnCode`, `gstRate`, `scheduleType` (`OTC`/`H`/`H1`/`X`), `unitsPerStrip`.
+8. **`inventory_batches`** (`InventoryBatch`): Base-unit stock (`initialUnits`, `availableUnits`), `expiryDate`, `mrpPerStrip`, `unitMrp`, `purchaseRatePerStrip`, `landedUnitCost`, `isSample`, `rackLocation`.
+9. **`purchase_invoices`** (`PurchaseInvoice`): GRN headers (`grnNumber`, `supplierInvoiceNo`, `isInterState`, GST totals).
+10. **`purchase_invoice_items`** (`PurchaseInvoiceItem`): GRN lines (`paidUnits`, `freeUnits`, `isSample`, `totalInvoiceCost`, `landedUnitCost`, GST breakdown).
+11. **`sales_invoices`** (`SalesInvoice`): Retail/B2B invoices (`invoiceNumber`, `fiscalYear`, `invoiceType`, GST totals, `roundOff`, `grandTotal`) + immutable Rule 65 snapshots (`snapshotStoreName`, `snapshotStoreGstin`, `snapshotDl20`..`21B`, patient & doctor snapshots).
+12. **`sales_invoice_items`** (`SalesInvoiceItem`): Line items (`qtyUnits`, `isLoose`, `snapshotMedicineName`, `snapshotHsnCode`, `snapshotBatchNumber`, `snapshotExpiryDate`, `snapshotUnitsPerStrip`, `snapshotMrpPerStrip`, `unitMrp`, `unitBilledPrice`, GST breakdown).
+13. **`schedule_h1_register`** (`ScheduleH1Record`): Append-only statutory H1 log with snapshot patient name/age/address, doctor name/qualification/reg no., medicine, batch, and dispensed base units.
+14. **`audit_logs`** (`AuditLog`): Append-only audit trail (`AuditAction`, `entityType`, `entityId`, `beforeJson`, `afterJson`, `reason`).
+
+---
+
+## 4. Pure Domain Services & Math Rules
+
+### 4.1 Exact-Paisa Financial Engine ([billing-math.ts](file:///d:/Ai/medical/src/lib/domain/billing-math.ts))
+- All money math uses `BigInt` integer paise (`rupeesToPaise`, `paiseToRupees`, `divRoundHalfUp`); zero JS floating-point arithmetic.
+- **Loose-Tablet MRP Cap:** `unitMrpPaise = stripMrpPaise / BigInt(unitsPerStrip)` (floored). `calculateGstInclusiveLine` throws if `billedLineGrossPaise > unitMrpPaise * BigInt(qtyUnits)`.
+- **GST Back-Calculation (Rates `0 | 5 | 12 | 18`):** `taxablePaise = divRoundHalfUp(gross * 100n, BigInt(100 + rate))`; remainder splits equally into `cgstPaise + sgstPaise` (intra-state) or `igstPaise` (inter-state).
+- **Round-Off Reconciliation:** `calculateInvoiceTotals` rounds raw gross total to the nearest ₹1 (`100n` paise), guaranteeing `taxablePaise + cgstPaise + sgstPaise + igstPaise + roundOffPaise === grandTotalPaise`.
+
+### 4.2 FEFO & Hard Expiry Enforcement ([fefo.ts](file:///d:/Ai/medical/src/lib/domain/fefo.ts), [pos-domain.ts](file:///d:/Ai/medical/src/lib/pharmacy/pos-domain.ts))
+- `isBatchExpired(expiryDate, today)` normalizes to UTC midnight and treats `expiryDate <= today` as expired.
+- `selectFefoBatch` filters `isActive && !isSample && availableUnits > 0 && !isBatchExpired` and sorts ascending by `expiryDate`.
+- `resolveBatchForSale` enforces FEFO auto-pick or validates explicit batch IDs via `assertBatchNotExpired` (`ExpiredBatchError`) and `InsufficientStockError`.
+- `validateScheduleH1ForCheckout` parses H1 register entries using `scheduleH1CaptureSchema` and verifies every `scheduleType === "H1"` cart item has a matching patient + doctor registration entry.
+
+### 4.3 GRN Free-Scheme & Sample ITC Engine ([grn-domain.ts](file:///d:/Ai/medical/src/lib/pharmacy/grn-domain.ts))
+- `calculateGrnScheme` & `computeGrnLine` compute `totalReceivedUnits = paidUnits + freeUnits` and `landedUnitCostPaise = isSample ? 0n : divRoundHalfUp(totalInvoiceCostPaise, BigInt(totalReceivedUnits))`.
+- Doctor samples (`isSample = true`) force taxable/GST to `0n` and set `eligibleForItc = false` for GSTR-2B exclusion.
+
+### 4.4 OPD Billing, Document Numbering & e-Rx Templates
+- [opd-billing.ts](file:///d:/Ai/medical/src/lib/domain/opd-billing.ts): Enforces GST-exempt Entry 74 consultation billing and `SPLIT` payment validation (`cashPaise + upiPaise === feePaise`).
+- [invoice-number.ts](file:///d:/Ai/medical/src/lib/domain/invoice-number.ts): Indian fiscal year helper (`getIndianFiscalYear` rolling over April 1, e.g. `26-27`) and `formatSequentialDocNumber(prefix, fy, seq)` (`INV/26-27/00001`, `OPD/26-27/00001`, `GRN/26-27/00001`, `RX/26-27/00001`).
+- [erx-templates.ts](file:///d:/Ai/medical/src/lib/domain/erx-templates.ts): `DIAGNOSIS_TEMPLATES` and `buildAllLanguageInstructions` (`EN`, `MR`, `HI`).
+
+---
+
+## 5. API Route Inventory
+
+| Endpoint | Methods | Required Permission(s) | Purpose |
+| :--- | :--- | :--- | :--- |
+| `/api/auth/login` | `POST` | Public | Verify password, issue `cm_session` cookie |
+| `/api/auth/logout` | `POST` | Public | Clear `cm_session` cookie |
+| `/api/auth/me` | `GET` | Authenticated | Return verified server session user |
+| `/api/patients` | `POST` | `patients:write` | Register patient (`UHID-xxxx`, DPDP consent, audit log) |
+| `/api/patients/search` | `GET` | `patients:write` | Search family profiles by `q` (phone, UHID, name) |
+| `/api/clinic/queue` | `GET`, `POST` | `consultations:write` | List daily OPD tokens / create token + Entry 74 billing |
+| `/api/clinic/queue/[id]` | `PATCH` | `consultations:write` | Update queue status or payment split |
+| `/api/clinic/medicines` | `GET` | `prescriptions:write` | Search medicine catalog for e-Rx builder |
+| `/api/clinic/prescriptions` | `POST` | `prescriptions:write` | Save consultation diagnosis, vitals, draft e-Rx |
+| `/api/clinic/prescriptions/[id]` | `GET` | `prescriptions:write` | Fetch single e-Rx by ID |
+| `/api/clinic/prescriptions/[id]/send-to-pharmacy` | `POST` | `prescriptions:write` | Set `pharmacyHandoffStatus = 'PENDING'`, mark consult `COMPLETED` |
+| `/api/pharmacy/catalog` | `GET` | `pos:bill \| inventory:grn \| inventory:adjust` | Search medicines (`q` or exact `barcode`), return batches & `recommendedBatchId` |
+| `/api/pharmacy/pending-prescriptions` | `GET` | `pos:bill` | Pull Clinic `PENDING` e-Rx queue resolved with FEFO batches |
+| `/api/pharmacy/invoices` | `GET`, `POST` | GET: `pos:bill \| reports:gst \| h1_register:read`; POST: `pos:bill` | List sales invoices / atomic POS checkout + stock decrement + H1 register + audit logs |
+| `/api/pharmacy/distributors` | `GET` | `inventory:grn \| reports:gst` | List active tenant distributors |
+| `/api/pharmacy/grn` | `GET`, `POST` | GET: `inventory:grn \| purchase_rates:read \| reports:gst`; POST: `inventory:grn` | List GRNs (cost fields gated on `purchase_rates:read`) / post GRN & upsert batches |
+| `/api/pharmacy/h1-register` | `GET` | `h1_register:read` | Fetch statutory Schedule H1 register rows |
+
+---
+
+## 6. Atomic Transaction Flows
+
+### Pharmacy POS Checkout (`POST /api/pharmacy/invoices`)
+1. Validate payload via `pharmacyPosCheckoutRequestSchema`; check idempotency on `clientTxnId`.
+2. Inside `prisma.$transaction`:
+   - Fetch `Tenant` Rule 65 headers + optional linked `Patient` / `Prescription` (tenant-scoped).
+   - Resolve batches via `resolveBatchForSale` (FEFO or explicit), rejecting expired or insufficient-stock batches (`400`), tracking cumulative deductions if a batch appears in multiple lines.
+   - Recompute authoritative MRP caps, GST splits, and round-off via `buildPosInvoiceCalculation` (never trusting client GST/MRP).
+   - Enforce `validateScheduleH1ForCheckout` for all `H1` lines.
+   - Atomically decrement `inventory_batches.availableUnits` using `updateMany` with `availableUnits: { gte: qtyUnits }`.
+   - Create `SalesInvoice` + `SalesInvoiceItem[]` + `ScheduleH1Record[]`, mark linked `Prescription` as `DISPENSED`, and insert `AuditLog` entries.
+   - Derive `snapshotPatientName` / `snapshotDoctorName` from linked `Patient`/`Prescription`, falling back to explicit inputs or `h1Entries[0]` when buyer was left as `"Walk-In Customer"`.
+
+---
+
+## 7. Verification Loop & Environment Notes
+
+Before completing any code change, run:
+1. `npm run typecheck` (`tsc --noEmit`)
+2. `npm test` (`vitest run` — covers `src/__tests__/*` and `src/lib/pharmacy/__tests__/*`)
+3. `npm run build` (`next build`)
+
+Database commands (configured with `.env` / Neon Postgres):
+- `npm run db:validate`, `npm run db:generate`, `npm run db:migrate:dev`, `npm run db:migrate:deploy`, `npm run db:seed` (`tsx --env-file=.env prisma/seed.ts`).

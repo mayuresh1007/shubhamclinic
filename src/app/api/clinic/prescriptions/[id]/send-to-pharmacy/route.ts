@@ -1,0 +1,61 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { DomainError, withPermission } from "@/lib/auth/api-guard";
+
+export const POST = withPermission(
+  "prescriptions:write",
+  async (
+    { session, tenantScope },
+    _request: Request,
+    context: { params: Promise<{ id: string }> },
+  ) => {
+    const { id } = await context.params;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.prescription.findFirst({
+        where: tenantScope({ id }),
+      });
+
+      if (!existing) {
+        throw new DomainError("Prescription not found.", 404);
+      }
+
+      const handoff = await tx.prescription.update({
+        where: { id: existing.id },
+        data: {
+          pharmacyHandoffStatus: "PENDING",
+          status: "PENDING",
+          sentToPharmacyAt: new Date(),
+        },
+      });
+
+      if (existing.consultationId) {
+        await tx.consultation.update({
+          where: { id: existing.consultationId },
+          data: { queueStatus: "COMPLETED" },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          tenantId: session.tenantId,
+          actorId: session.userId,
+          actorRole: session.role,
+          action: "PRESCRIPTION_CREATED",
+          entityType: "prescriptions",
+          entityId: handoff.id,
+          beforeJson: { pharmacyHandoffStatus: existing.pharmacyHandoffStatus },
+          afterJson: {
+            pharmacyHandoffStatus: "PENDING",
+            sentToPharmacyAt: handoff.sentToPharmacyAt?.toISOString(),
+          },
+          reason: "One-click Send to Pharmacy handoff",
+        },
+      });
+
+      return handoff;
+    });
+
+    return NextResponse.json({ prescription: updated });
+  },
+);
