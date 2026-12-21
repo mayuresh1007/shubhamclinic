@@ -29,5 +29,6 @@ After every code change, run:
 
 Keep project documentation synchronized with code on every change:
 
+- **[README.md](README.md):** Update whenever setup steps, environment variables, scripts, or RBAC role summaries change.
 - **[docs/USER_GUIDE.md](docs/USER_GUIDE.md):** Update whenever UI screens, RBAC roles/logins, keyboard shortcuts, print formats, or user workflows change.
 - **[docs/TECHNICAL_ARCHITECTURE.md](docs/TECHNICAL_ARCHITECTURE.md):** Update whenever Prisma models/migrations, auth/RBAC rules, domain calculation logic, Zod schemas, or API routes (`src/app/api/**`) are added or modified.

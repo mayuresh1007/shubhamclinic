@@ -85,3 +85,83 @@ export const createGrnRequestSchema = z.object({
   items: z.array(grnRequestLineSchema).min(1, "Add at least one GRN line item."),
   clientTxnId: z.string().trim().min(4).max(80).optional(),
 });
+
+const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+
+export const distributorInputSchema = z
+  .object({
+    name: z.string().trim().min(2, "Distributor name is required.").max(120),
+    gstin: z
+      .string()
+      .trim()
+      .transform((v) => v.toUpperCase())
+      .refine((v) => GSTIN_REGEX.test(v), {
+        message: "Enter a valid 15-character Indian GSTIN (e.g. 27AABCM5678K1Z2).",
+      }),
+    stateCode: z
+      .string()
+      .trim()
+      .regex(/^\d{2}$/, "State code must be 2 digits (e.g. 27).")
+      .optional(),
+    drugLicenseNo: z.string().trim().min(3, "Drug License number is required.").max(80),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\d{10,12}$/, "Enter a valid 10–12 digit phone number."),
+    email: z.string().trim().email("Enter a valid email address.").optional().or(z.literal("")),
+    address: z.string().trim().min(5, "Full address is required.").max(300),
+  })
+  .transform((data) => {
+    const derivedStateCode = data.gstin.slice(0, 2);
+    return {
+      ...data,
+      stateCode: data.stateCode ?? derivedStateCode,
+      email: data.email || undefined,
+    };
+  })
+  .superRefine((data, ctx) => {
+    const gstinPrefix = data.gstin.slice(0, 2);
+    if (data.stateCode !== gstinPrefix) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["stateCode"],
+        message: `State code (${data.stateCode}) must match the first 2 digits of GSTIN (${gstinPrefix}).`,
+      });
+    }
+  });
+
+export const updateDistributorInputSchema = z
+  .object({
+    name: z.string().trim().min(2, "Distributor name is required.").max(120).optional(),
+    gstin: z
+      .string()
+      .trim()
+      .transform((v) => v.toUpperCase())
+      .refine((v) => GSTIN_REGEX.test(v), {
+        message: "Enter a valid 15-character Indian GSTIN (e.g. 27AABCM5678K1Z2).",
+      })
+      .optional(),
+    stateCode: z
+      .string()
+      .trim()
+      .regex(/^\d{2}$/, "State code must be 2 digits (e.g. 27).")
+      .optional(),
+    drugLicenseNo: z.string().trim().min(3, "Drug License number is required.").max(80).optional(),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\d{10,12}$/, "Enter a valid 10–12 digit phone number.")
+      .optional(),
+    email: z.string().trim().email("Enter a valid email address.").optional().or(z.literal("")),
+    address: z.string().trim().min(5, "Full address is required.").max(300).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.gstin && data.stateCode && data.gstin.slice(0, 2) !== data.stateCode) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["stateCode"],
+        message: `State code (${data.stateCode}) must match the first 2 digits of GSTIN (${data.gstin.slice(0, 2)}).`,
+      });
+    }
+  });

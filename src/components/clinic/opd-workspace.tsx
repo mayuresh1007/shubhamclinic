@@ -236,7 +236,7 @@ export function OpdWorkspace({ role }: { role: UserRole }) {
     <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
       {/* Left Column: Family Profile Mobile Search & DPDP Registration */}
       <div className="space-y-6 lg:col-span-5">
-        <Card>
+        <Card data-tour="opd-search">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -244,6 +244,7 @@ export function OpdWorkspace({ role }: { role: UserRole }) {
                 <CardTitle>Patient &amp; Family Search</CardTitle>
               </div>
               <Button
+                data-tour="opd-register"
                 type="button"
                 size="sm"
                 variant={showRegisterForm ? "secondary" : "default"}
@@ -458,7 +459,7 @@ export function OpdWorkspace({ role }: { role: UserRole }) {
 
       {/* Right Column: OPD Token + Entry 74 Billing & Live Queue */}
       <div className="space-y-6 lg:col-span-7">
-        <Card>
+        <Card data-tour="opd-token-form">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -586,7 +587,7 @@ export function OpdWorkspace({ role }: { role: UserRole }) {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card data-tour="opd-queue">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">

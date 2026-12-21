@@ -14,7 +14,9 @@ import { DEMO_TENANT_SEED, SEED_MEDICINES } from "./seed-data/medicines";
 const prisma = new PrismaClient();
 
 function addMonthsUtc(base: Date, months: number): Date {
-  return new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + months, 28));
+  return new Date(
+    Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + months, 28),
+  );
 }
 
 function dec(paise: bigint): Prisma.Decimal {
@@ -93,6 +95,14 @@ async function main() {
       medicalCouncilRegNo: "MMC-2016-045812",
     },
     {
+      email: "shubham@aarogyacare.in",
+      fullName: "Dr. Shubham",
+      role: "DOCTOR",
+      phone: "8867420516",
+      doctorQualification: "BAMS",
+      medicalCouncilRegNo: "999999999",
+    },
+    {
       email: "reception@aarogyacare.example",
       fullName: "Sneha Joshi",
       role: "RECEPTIONIST",
@@ -118,7 +128,15 @@ async function main() {
     },
   ];
 
-  const usersByRole = {} as Record<UserRole, { id: string; fullName: string; doctorQualification: string | null; medicalCouncilRegNo: string | null }>;
+  const usersByRole = {} as Record<
+    UserRole,
+    {
+      id: string;
+      fullName: string;
+      doctorQualification: string | null;
+      medicalCouncilRegNo: string | null;
+    }
+  >;
 
   for (const spec of userSpecs) {
     const user = await prisma.user.upsert({
@@ -147,7 +165,9 @@ async function main() {
 
   // 3. 2 Distributors (intra-state MH + inter-state GJ)
   const mhDistributor = await prisma.distributor.upsert({
-    where: { tenantId_gstin: { tenantId: tenant.id, gstin: "27AABCM5678K1Z2" } },
+    where: {
+      tenantId_gstin: { tenantId: tenant.id, gstin: "27AABCM5678K1Z2" },
+    },
     update: {},
     create: {
       tenantId: tenant.id,
@@ -162,7 +182,9 @@ async function main() {
   });
 
   await prisma.distributor.upsert({
-    where: { tenantId_gstin: { tenantId: tenant.id, gstin: "24AABCG9012M1Z9" } },
+    where: {
+      tenantId_gstin: { tenantId: tenant.id, gstin: "24AABCG9012M1Z9" },
+    },
     update: {},
     create: {
       tenantId: tenant.id,
@@ -177,14 +199,36 @@ async function main() {
   });
 
   // 4. 50 Realistic Indian Medicines + FEFO Batches
-  console.log(`Seeding ${SEED_MEDICINES.length} Indian medicines and batches...`);
+  console.log(
+    `Seeding ${SEED_MEDICINES.length} Indian medicines and batches...`,
+  );
 
-  const seededMedMap = new Map<string, { id: string; brandName: string; hsnCode: string; unitsPerStrip: number; gstRate: number }>();
-  const seededBatchMap = new Map<string, { id: string; batchNumber: string; expiryDate: Date; mrpPerStrip: Prisma.Decimal; unitMrp: Prisma.Decimal }>();
+  const seededMedMap = new Map<
+    string,
+    {
+      id: string;
+      brandName: string;
+      hsnCode: string;
+      unitsPerStrip: number;
+      gstRate: number;
+    }
+  >();
+  const seededBatchMap = new Map<
+    string,
+    {
+      id: string;
+      batchNumber: string;
+      expiryDate: Date;
+      mrpPerStrip: Prisma.Decimal;
+      unitMrp: Prisma.Decimal;
+    }
+  >();
 
   for (const med of SEED_MEDICINES) {
     const medicine = await prisma.medicine.upsert({
-      where: { tenantId_skuCode: { tenantId: tenant.id, skuCode: med.skuCode } },
+      where: {
+        tenantId_skuCode: { tenantId: tenant.id, skuCode: med.skuCode },
+      },
       update: {
         barcode: med.barcode,
         brandName: med.brandName,
@@ -228,7 +272,10 @@ async function main() {
     const mrpStripPaise = rupeesToPaise(med.mrpPerStrip);
     const unitMrpPaise = computeUnitMrpPaise(mrpStripPaise, med.unitsPerStrip);
     const purchaseStripPaise = rupeesToPaise(med.purchaseRatePerStrip);
-    const landedUnitPaise = computeUnitMrpPaise(purchaseStripPaise, med.unitsPerStrip);
+    const landedUnitPaise = computeUnitMrpPaise(
+      purchaseStripPaise,
+      med.unitsPerStrip,
+    );
     const totalUnits = med.initialStrips * med.unitsPerStrip;
 
     const primaryBatchNumber = `B26-${med.skuCode.replace("MED-", "")}A`;
@@ -363,7 +410,12 @@ async function main() {
   const grnTotalPaise = 24000n + grnGstPaise;
 
   const grn = await prisma.purchaseInvoice.upsert({
-    where: { tenantId_grnNumber: { tenantId: tenant.id, grnNumber: `GRN/${fiscalYear}/00001` } },
+    where: {
+      tenantId_grnNumber: {
+        tenantId: tenant.id,
+        grnNumber: `GRN/${fiscalYear}/00001`,
+      },
+    },
     update: {},
     create: {
       tenantId: tenant.id,
@@ -475,9 +527,21 @@ async function main() {
   });
 
   // 7. OPD Consultations (GST-Exempt Entry 74) & Token Queue + Prescription
-  const opdReceiptNo = formatSequentialDocNumber(tenant.opdPrefix, fiscalYear, 1);
-  const opdReceiptNo2 = formatSequentialDocNumber(tenant.opdPrefix, fiscalYear, 2);
-  const opdReceiptNo3 = formatSequentialDocNumber(tenant.opdPrefix, fiscalYear, 3);
+  const opdReceiptNo = formatSequentialDocNumber(
+    tenant.opdPrefix,
+    fiscalYear,
+    1,
+  );
+  const opdReceiptNo2 = formatSequentialDocNumber(
+    tenant.opdPrefix,
+    fiscalYear,
+    2,
+  );
+  const opdReceiptNo3 = formatSequentialDocNumber(
+    tenant.opdPrefix,
+    fiscalYear,
+    3,
+  );
   const doctor = usersByRole.DOCTOR;
 
   const consultation = await prisma.consultation.upsert({
@@ -494,7 +558,14 @@ async function main() {
       queueStatus: "COMPLETED",
       cashAmount: new Prisma.Decimal("0.00"),
       upiAmount: new Prisma.Decimal("500.00"),
-      vitalsJson: { bpSystolic: 122, bpDiastolic: 78, pulseBpm: 84, tempF: 100.4, spo2: 98, weightKg: 72 },
+      vitalsJson: {
+        bpSystolic: 122,
+        bpDiastolic: 78,
+        pulseBpm: 84,
+        tempF: 100.4,
+        spo2: 98,
+        weightKg: 72,
+      },
     },
     create: {
       tenantId: tenant.id,
@@ -507,7 +578,14 @@ async function main() {
       queueStatus: "COMPLETED",
       chiefComplaint: "Fever with sore throat for 2 days",
       diagnosis: "Acute bacterial pharyngitis",
-      vitalsJson: { bpSystolic: 122, bpDiastolic: 78, pulseBpm: 84, tempF: 100.4, spo2: 98, weightKg: 72 },
+      vitalsJson: {
+        bpSystolic: 122,
+        bpDiastolic: 78,
+        pulseBpm: 84,
+        tempF: 100.4,
+        spo2: 98,
+        weightKg: 72,
+      },
       consultationFee: new Prisma.Decimal("500.00"),
       cashAmount: new Prisma.Decimal("0.00"),
       upiAmount: new Prisma.Decimal("500.00"),
@@ -539,7 +617,14 @@ async function main() {
       queueType: "APPOINTMENT",
       queueStatus: "IN_CONSULTATION",
       chiefComplaint: "Hypothyroidism review & fatigue",
-      vitalsJson: { bpSystolic: 118, bpDiastolic: 74, pulseBpm: 76, tempF: 98.4, spo2: 99, weightKg: 58 },
+      vitalsJson: {
+        bpSystolic: 118,
+        bpDiastolic: 74,
+        pulseBpm: 76,
+        tempF: 98.4,
+        spo2: 99,
+        weightKg: 58,
+      },
       consultationFee: new Prisma.Decimal("500.00"),
       cashAmount: new Prisma.Decimal("200.00"),
       upiAmount: new Prisma.Decimal("300.00"),
@@ -599,7 +684,14 @@ async function main() {
       pharmacyHandoffStatus: "DISPENSED",
       instructionLanguage: "EN",
       diagnosis: "Acute bacterial pharyngitis",
-      vitalsJson: { bpSystolic: 122, bpDiastolic: 78, pulseBpm: 84, tempF: 100.4, spo2: 98, weightKg: 72 },
+      vitalsJson: {
+        bpSystolic: 122,
+        bpDiastolic: 78,
+        pulseBpm: 84,
+        tempF: 100.4,
+        spo2: 98,
+        weightKg: 72,
+      },
     },
     create: {
       tenantId: tenant.id,
@@ -608,7 +700,14 @@ async function main() {
       patientId: patient1.id,
       doctorId: doctor.id,
       diagnosis: "Acute bacterial pharyngitis",
-      vitalsJson: { bpSystolic: 122, bpDiastolic: 78, pulseBpm: 84, tempF: 100.4, spo2: 98, weightKg: 72 },
+      vitalsJson: {
+        bpSystolic: 122,
+        bpDiastolic: 78,
+        pulseBpm: 84,
+        tempF: 100.4,
+        spo2: 98,
+        weightKg: 72,
+      },
       instructionLanguage: "EN",
       status: "DISPENSED",
       pharmacyHandoffStatus: "DISPENSED",
@@ -766,7 +865,9 @@ async function main() {
     });
 
     invoiceId = createdInvoice.id;
-    const h1Line = createdInvoice.items.find((item) => item.medicineId === taxim.id);
+    const h1Line = createdInvoice.items.find(
+      (item) => item.medicineId === taxim.id,
+    );
     if (h1Line) {
       await prisma.scheduleH1Record.create({
         data: {
@@ -799,7 +900,11 @@ async function main() {
           action: "GRN_POSTED",
           entityType: "purchase_invoices",
           entityId: grn.id,
-          afterJson: { grnNumber: grn.grnNumber, freeScheme: "10+1", isSample: false },
+          afterJson: {
+            grnNumber: grn.grnNumber,
+            freeScheme: "10+1",
+            isSample: false,
+          },
           reason: "Initial demo seed",
         },
         {
@@ -819,7 +924,10 @@ async function main() {
           action: "INVOICE_CREATED",
           entityType: "sales_invoices",
           entityId: invoiceId,
-          afterJson: { invoiceNumber: invNo, grandTotal: paiseToRupees(totals.grandTotalPaise) },
+          afterJson: {
+            invoiceNumber: invNo,
+            grandTotal: paiseToRupees(totals.grandTotalPaise),
+          },
           reason: "Initial demo seed",
         },
       ],

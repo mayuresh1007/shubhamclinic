@@ -128,7 +128,8 @@ Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tran
 | `/api/pharmacy/catalog` | `GET` | `pos:bill \| inventory:grn \| inventory:adjust` | Search medicines (`q` or exact `barcode`), return batches & `recommendedBatchId` |
 | `/api/pharmacy/pending-prescriptions` | `GET` | `pos:bill` | Pull Clinic `PENDING` e-Rx queue resolved with FEFO batches |
 | `/api/pharmacy/invoices` | `GET`, `POST` | GET: `pos:bill \| reports:gst \| h1_register:read`; POST: `pos:bill` | List sales invoices / atomic POS checkout + stock decrement + H1 register + audit logs |
-| `/api/pharmacy/distributors` | `GET` | `inventory:grn \| reports:gst` | List active tenant distributors |
+| `/api/pharmacy/distributors` | `GET`, `POST` | GET: `inventory:grn \| reports:gst`; POST: `inventory:grn \| tenant:manage` | List tenant distributors (`?includeInactive=true` optional) / create supplier (`DISTRIBUTOR_CREATED` audit log) |
+| `/api/pharmacy/distributors/[id]` | `PATCH` | `inventory:grn \| tenant:manage` | Edit supplier details or toggle `isActive` (`DISTRIBUTOR_UPDATED` audit log) |
 | `/api/pharmacy/grn` | `GET`, `POST` | GET: `inventory:grn \| purchase_rates:read \| reports:gst`; POST: `inventory:grn` | List GRNs (cost fields gated on `purchase_rates:read`) / post GRN & upsert batches |
 | `/api/pharmacy/h1-register` | `GET` | `h1_register:read` | Fetch statutory Schedule H1 register rows |
 

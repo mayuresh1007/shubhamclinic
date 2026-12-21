@@ -6,6 +6,7 @@ import { LogOut, PackagePlus, Pill, ShieldAlert, Stethoscope } from "lucide-reac
 import type { UserRole } from "@prisma/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { GuidedTour } from "@/components/onboarding/guided-tour";
 
 const NAV_LINKS = [
   {
@@ -87,6 +88,7 @@ export function ClinicNav({
         </div>
 
         <div className="flex items-center gap-3">
+          <GuidedTour pathname={pathname} role={role} />
           <div className="hidden text-right sm:block">
             <div className="text-sm font-medium text-slate-900">{fullName}</div>
             <div className="text-xs text-slate-500">{role}</div>

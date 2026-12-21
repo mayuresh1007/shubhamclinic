@@ -1,0 +1,149 @@
+# Clinic & Medical Store Management Software
+
+A multi-tenant **Clinic OPD, e-Prescription, Pharmacy POS, and Purchase GRN** web application built with **Next.js (App Router)**, **TypeScript**, **PostgreSQL**, and **Prisma ORM**, tailored for **Indian healthcare and pharmacy compliance** (Drugs & Cosmetics Rules **Rule 65**, **Schedule H / H1**, **GST 0%/5%/12%/18%**, **Entry 74** GST-exempt OPD receipts, and **DPDP** patient consent).
+
+---
+
+## Who Can Use This App?
+
+This application is built for **combined Outpatient Clinics + Retail Medical Stores / Pharmacies** in India, as well as **independent OPD clinics** or **retail pharmacies** needing strict batch, tax, and prescription compliance.
+
+It supports **6 role-based staff accounts (RBAC)** enforced at both the Next.js Edge middleware and server API boundary:
+
+| Role | Who Uses It | Primary Workspace & Capabilities |
+| :--- | :--- | :--- |
+| **`DOCTOR`** | Consulting Physicians (`MBBS`, `MD`, etc.) | Manage OPD consultation queue, review allergy/chronic alerts, record vitals, apply diagnosis templates, build English/Marathi/Hindi e-Prescriptions, print A4/A5 Rx, and send Rx directly to Pharmacy (`PENDING`), plus audit Schedule H1 dispensations (`/clinic`, `/clinic/erx/[consultationId]`). |
+| **`RECEPTIONIST`** | Front-Desk & Billing Staff | Search patient/family profiles by 10-digit mobile number, register new patients with mandatory DPDP consent timestamps, issue walk-in/appointment tokens, collect GST-exempt Entry 74 consultation fees (`CASH`, `UPI`, `SPLIT`, `CREDIT`), and print A4/A5 OPD receipts (`/clinic`). |
+| **`PHARMACIST`** | Counter Pharmacists | High-speed keyboard-first POS (`F2` search/barcode, `Enter` add, `F10` save & print), USB barcode scanning, live pull of pending Clinic OPD e-Rx, FEFO batch auto-selection, hard blocks on expired stock, loose-tablet pro-rata MRP billing, Schedule H1 checkout capture modal, and Rule 65 80mm thermal + A5 GST invoices (`/pharmacy`). |
+| **`INVENTORY_MANAGER`** | Stock & Store Keepers | Enter distributor Purchase GRNs, log `10+1` free-scheme units, separate doctor samples (`isSample`) from GSTR-2B ITC, assign rack locations, and top up base-unit FEFO batch stock—with wholesale purchase costs/margins hidden (`/pharmacy/grn`). |
+| **`ACCOUNTANT`** | Auditors & Finance Staff | Inspect the append-only statutory Schedule H1 Register (`/pharmacy/h1-register`), review GST splits (`CGST`/`SGST` vs. `IGST`) and round-offs, and verify audit logs without modifying finalized legal records. |
+| **`OWNER`** | Clinic / Medical Store Owners | Full access across Clinic OPD, e-Rx, Pharmacy POS, GRN stock intake, H1 Register, and exclusive access to wholesale purchase rates and landed unit costs (`purchase_rates:read`). |
+
+---
+
+## Core Features
+
+- **Multi-Tenant Isolation:** Every database table and query scopes by `tenantId` from the verified HTTP-only HMAC session (`cm_session`).
+- **Clinic OPD & Family Profiles:** Mobile-number family search, DPDP consent logging, sequential `UHID` & `OPD/YY-YY/xxxxx` Entry 74 GST-exempt receipts with exact-paisa Cash/UPI splits.
+- **Smart e-Rx & Handoff:** Vitals capture, 4 one-click clinical diagnosis templates, trilingual (`EN` / `MR` / `HI`) dosage instructions, branded A4/A5 print view, and one-click **Send to Pharmacy**.
+- **Keyboard-First Pharmacy POS:** `F2` / barcode scan / brand & salt search, live Clinic e-Rx pull, FEFO auto-batch selection, hard block when `expiryDate <= today`, floored loose-tablet MRP caps, and `F10` checkout.
+- **Purchase GRN & Schemes:** Integer base-unit stock tracking, `10+1` free-scheme landed unit cost calculation, doctor sample ITC exclusion, and automatic intra-state (`CGST+SGST`) vs. inter-state (`IGST`) detection.
+- **Rule 65 & Schedule H1 Compliance:** Mandatory H1 patient & prescriber capture modal, append-only `schedule_h1_register` and `audit_logs`, and **80mm Thermal** + **A5 GST Tax Invoice** print views with DL Forms `20`, `20B`, `21`, `21B`.
+- **Zero Float Math:** Stock stored as integer base units (`Int`); money computed in `BigInt` paise and stored as `Decimal(12, 2)`.
+
+---
+
+## Tech Stack
+
+- **Framework:** Next.js 15 (`App Router`), React 19, TypeScript (strict mode)
+- **Styling & Data:** Tailwind CSS v4, Shadcn-style UI primitives (`src/components/ui`), TanStack React Query, Lucide icons
+- **Database:** PostgreSQL (works seamlessly with **Neon Postgres**) + Prisma 6
+- **Validation & Testing:** Zod, Vitest
+
+---
+
+## Local Setup Guide
+
+### 1. Prerequisites
+- **Node.js 20+ (LTS)** and `npm`
+- **PostgreSQL 15+** (recommended free cloud option: [Neon Postgres](https://neon.com))
+
+### 2. Install Dependencies
+```bash
+npm install
+```
+
+### 3. Configure Environment Variables
+Copy `.env.example` to `.env` and fill in your values:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env`:
+```env
+# PostgreSQL connection string (Neon / local Postgres)
+DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/neondb?sslmode=require"
+
+# Secret used to sign HMAC-SHA256 session cookies (minimum 32 random characters)
+SESSION_SECRET="replace-with-a-cryptographically-random-32-plus-char-secret"
+
+# Public URL of the app
+APP_URL="http://localhost:3000"
+
+# Optional: override default demo user password used by prisma/seed.ts
+# SEED_DEMO_PASSWORD=""
+```
+
+To generate a secure random `SESSION_SECRET`:
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+### 4. Set Up & Seed the Database
+```bash
+npm run db:generate
+npm run db:migrate:deploy
+npm run db:seed
+```
+
+The seed script creates:
+- 1 demo tenant (**Aarogya Care Clinic & Medicals** with Store GSTIN & DL Forms `20`/`20B`/`21`/`21B`)
+- 6 RBAC staff accounts (1 per role)
+- 2 distributors (intra-state Maharashtra & inter-state Gujarat)
+- 50 realistic Indian medicines (OTC, Schedule H, Schedule H1; `0%`/`5%`/`12%`/`18%` GST; FEFO, expired, and doctor-sample batches)
+- Sample patients, OPD consultations, prescriptions, a sample GRN, and a Rule 65 invoice
+
+### 5. Run the App
+```bash
+# Development server (includes dev-only demo quick-fill login buttons)
+npm run dev
+
+# Or production build & start
+npm run build
+npm run start
+```
+
+Open **`http://localhost:3000/login`** in your browser.
+
+---
+
+## Demo Staff Logins (Seeded)
+
+Default demo password: `ChangeMe@2026!` (change before deploying with real clinic data).
+
+| Role | Email | Default Workspace |
+| :--- | :--- | :--- |
+| `OWNER` | `owner@aarogyacare.example` | `/clinic` |
+| `DOCTOR` | `doctor@aarogyacare.example` | `/clinic` |
+| `RECEPTIONIST` | `reception@aarogyacare.example` | `/clinic` |
+| `PHARMACIST` | `pharmacist@aarogyacare.example` | `/pharmacy` |
+| `INVENTORY_MANAGER` | `inventory@aarogyacare.example` | `/pharmacy/grn` |
+| `ACCOUNTANT` | `accountant@aarogyacare.example` | `/pharmacy/h1-register` |
+
+---
+
+## Verification Commands
+
+Run all three checks after making code changes:
+```bash
+npm run typecheck   # TypeScript strict check (tsc --noEmit)
+npm test            # Vitest unit & RBAC test suite
+npm run build       # Next.js production build
+```
+
+---
+
+## Free MVP Deployment Options
+
+- **Clinic PC / LAN + Neon Postgres (₹0):** Run `npm run build && npm run start` on the clinic counter PC pointed at Neon Postgres for zero cold starts and direct USB barcode scanner + 80mm thermal printer access.
+- **GitHub + Vercel Hobby + Neon (Free Testing):** Push to a private GitHub repo, connect to Vercel Hobby with `DATABASE_URL`, `SESSION_SECRET`, and `APP_URL`, and set build command to `npx prisma generate && npm run build`. *(Note: Vercel Hobby is restricted to non-commercial/personal testing; use Netlify Free, Render Free + Neon, or a paid tier for commercial clinic rollouts.)*
+
+---
+
+## Further Documentation
+
+- **[End-to-End Overview & Clinic Setup Guide](docs/SETUP_AND_OVERVIEW.md)**
+- **[User Manual (Role-by-Role Workflows)](docs/USER_GUIDE.md)**
+- **[Technical Architecture & API Reference](docs/TECHNICAL_ARCHITECTURE.md)**
+- **[Project Engineering Rules](AGENTS.md)**

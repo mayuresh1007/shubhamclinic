@@ -44,7 +44,7 @@ export default async function ScheduleH1RegisterPage() {
     <div className="min-h-screen bg-slate-50">
       <ClinicNav fullName={session.fullName} role={session.role} />
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-        <Card>
+        <Card data-tour="h1-table">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>

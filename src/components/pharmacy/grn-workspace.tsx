@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { PackagePlus, Plus, Trash2 } from "lucide-react";
+import { PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,17 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { paiseToRupees, rupeesToPaise, type GstRatePercent } from "@/lib/domain/billing-math";
 import { buildGrnInvoiceCalculation } from "@/lib/pharmacy/grn-domain";
+import { DistributorModal, type DistributorRecord } from "./distributor-modal";
 import type { PosMedicineItem } from "./pos-workspace";
-
-interface DistributorItem {
-  id: string;
-  name: string;
-  gstin: string;
-  stateCode: string;
-  drugLicenseNo: string;
-  phone: string;
-  address: string;
-}
 
 interface GrnLineDraft {
   key: string;
@@ -56,8 +47,11 @@ interface GrnHistoryItem {
 }
 
 export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
-  const [distributors, setDistributors] = useState<DistributorItem[]>([]);
+  const [distributors, setDistributors] = useState<DistributorRecord[]>([]);
   const [distributorId, setDistributorId] = useState("");
+  const [includeInactiveDistributors, setIncludeInactiveDistributors] = useState(false);
+  const [distributorModalMode, setDistributorModalMode] = useState<"create" | "edit" | null>(null);
+  const selectedDistributor = distributors.find((d) => d.id === distributorId) ?? null;
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [isInterState, setIsInterState] = useState(false);
@@ -76,17 +70,18 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
 
   const loadData = useCallback(async () => {
     const [distRes, catRes, grnRes] = await Promise.all([
-      fetch("/api/pharmacy/distributors"),
+      fetch(`/api/pharmacy/distributors?includeInactive=${includeInactiveDistributors ? "true" : "false"}`),
       fetch(`/api/pharmacy/catalog?q=${encodeURIComponent(medQuery)}&limit=15`),
       fetch("/api/pharmacy/grn"),
     ]);
 
     if (distRes.ok) {
-      const distData = (await distRes.json()) as { distributors: DistributorItem[] };
+      const distData = (await distRes.json()) as { distributors: DistributorRecord[] };
       setDistributors(distData.distributors);
-      if (distData.distributors[0] && !distributorId) {
-        setDistributorId(distData.distributors[0].id);
-        setIsInterState(distData.distributors[0].stateCode !== tenantStateCode);
+      const firstActive = distData.distributors.find((d) => d.isActive) ?? distData.distributors[0];
+      if (firstActive && !distData.distributors.some((d) => d.id === distributorId)) {
+        setDistributorId(firstActive.id);
+        setIsInterState(firstActive.stateCode !== tenantStateCode);
       }
     }
     if (catRes.ok) {
@@ -249,7 +244,7 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left: Add Medicines */}
         <div className="space-y-4 lg:col-span-4">
-          <Card>
+          <Card data-tour="grn-catalog">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Add Medicines to GRN</CardTitle>
               <CardDescription>Search by brand, generic salt, or SKU.</CardDescription>
@@ -291,7 +286,7 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
         {/* Right: GRN Header + Line Items */}
         <div className="space-y-6 lg:col-span-8">
           <form onSubmit={handleSubmitGrn} className="space-y-6">
-            <Card>
+            <Card data-tour="grn-header">
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <PackagePlus className="h-4 w-4 text-teal-700" />
@@ -299,27 +294,60 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
                 </CardTitle>
               </CardHeader>
               <CardContent className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label htmlFor="grn-distributor">Distributor</Label>
-                  <select
-                    id="grn-distributor"
-                    value={distributorId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      setDistributorId(nextId);
-                      const dist = distributors.find((d) => d.id === nextId);
-                      if (dist) {
-                        setIsInterState(dist.stateCode !== tenantStateCode);
-                      }
-                    }}
-                    className="h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm"
-                  >
-                    {distributors.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} (State {d.stateCode} · {d.gstin})
-                      </option>
-                    ))}
-                  </select>
+                <div className="space-y-1 sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor="grn-distributor">Distributor</Label>
+                    <label className="flex items-center gap-1.5 text-xs text-slate-500">
+                      <input
+                        type="checkbox"
+                        checked={includeInactiveDistributors}
+                        onChange={(e) => setIncludeInactiveDistributors(e.target.checked)}
+                      />
+                      <span>Show inactive</span>
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      id="grn-distributor"
+                      value={distributorId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setDistributorId(nextId);
+                        const dist = distributors.find((d) => d.id === nextId);
+                        if (dist) {
+                          setIsInterState(dist.stateCode !== tenantStateCode);
+                        }
+                      }}
+                      className="h-9 min-w-[220px] flex-1 rounded-md border border-slate-300 bg-white px-2 text-sm"
+                    >
+                      {distributors.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} (State {d.stateCode} · {d.gstin})
+                          {!d.isActive ? " [INACTIVE]" : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setDistributorModalMode("create")}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Distributor</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!selectedDistributor}
+                      onClick={() => setDistributorModalMode("edit")}
+                      title="Edit or deactivate selected distributor"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </Button>
+                  </div>
                 </div>
 
                 <div className="space-y-1">
@@ -371,7 +399,7 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card data-tour="grn-lines">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">Received Batches ({lines.length})</CardTitle>
               </CardHeader>
@@ -669,6 +697,26 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
           </Card>
         </div>
       </div>
+
+      <DistributorModal
+        key={`${distributorModalMode ?? "closed"}-${selectedDistributor?.id ?? "new"}`}
+        open={distributorModalMode !== null}
+        mode={distributorModalMode ?? "create"}
+        initialDistributor={distributorModalMode === "edit" ? selectedDistributor : null}
+        tenantStateCode={tenantStateCode}
+        onClose={() => setDistributorModalMode(null)}
+        onSaved={(saved, action) => {
+          setDistributorModalMode(null);
+          setStatusMessage(
+            action === "created"
+              ? `Added distributor "${saved.name}" (State ${saved.stateCode}).`
+              : `Updated distributor "${saved.name}"${saved.isActive ? "" : " (marked inactive)"}.`,
+          );
+          setDistributorId(saved.id);
+          setIsInterState(saved.stateCode !== tenantStateCode);
+          void loadData();
+        }}
+      />
     </main>
   );
 }

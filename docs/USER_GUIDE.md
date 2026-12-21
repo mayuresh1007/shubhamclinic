@@ -6,10 +6,11 @@
 
 ## 1. Getting Started & Staff Sign-In
 
-### Starting the App
+### Starting the App & Interactive Guided Tour
 - **Development mode:** `npm run dev` (includes one-click demo quick-fill buttons on `/login`)
 - **Production mode:** `npm run build` followed by `npm run start`
 - **Seed demo store & users:** `npm run db:seed`
+- **In-App Guided Tour (Step-by-Step Onboarding):** On your first visit to any screen (`/clinic`, `/clinic/erx/[id]`, `/pharmacy`, `/pharmacy/grn`, or `/pharmacy/h1-register`), an interactive **Step 1 → Next → Finish Tour** spotlight guide launches automatically tailored to your role. You can relaunch it anytime from the **Guided Tour** button in the top navigation bar.
 
 ### Demo Staff Accounts (`prisma/seed.ts`)
 Open `/login` and sign in using the demo accounts below (shared demo password: `ChangeMe@2026!`):
@@ -204,8 +205,10 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 
 #### Inventory Manager Daily Workflow (Step by Step)
 
-1. **Select Supplier Invoice Details (`/pharmacy/grn`):**
-   - Pick the **Distributor** (state code comparison auto-sets **Inter-State Purchase** when distributor `stateCode !== storeStateCode`).
+1. **Select or Add Distributor & Invoice Details (`/pharmacy/grn`):**
+   - Pick an existing **Distributor** (state code comparison auto-sets **Inter-State Purchase** when distributor `stateCode !== storeStateCode`).
+   - Need a new supplier? Click **`+ Add Distributor`** right beside the dropdown to add their **Agency Name**, **15-char GSTIN** (auto-detects 2-digit State Code & CGST/SGST vs. IGST), **Drug License No. (20B/21B)**, **Phone**, optional **Email**, and **Address**.
+   - Need to fix or retire a supplier? Click **`Edit`** beside the selected distributor to update details or click **Deactivate / Reactivate** (check **Show inactive** to view deactivated suppliers).
    - Enter the paper invoice’s **Supplier Invoice No.** (e.g., `ML/26-27/2048`), **Invoice Date**, and **Payment Status** (`Pending (Credit)` or `Paid`).
 
 2. **Add Received Medicine Batches:**

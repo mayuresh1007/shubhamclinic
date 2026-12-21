@@ -123,6 +123,8 @@ enum AuditAction {
   H1_RECORD_UPDATED
   USER_ROLE_CHANGED
   USER_REVOKED
+  DISTRIBUTOR_CREATED
+  DISTRIBUTOR_UPDATED
 }
 
 // ============================================================================

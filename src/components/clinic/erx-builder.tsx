@@ -316,7 +316,7 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-tour="erx-actions" className="flex flex-wrap items-center gap-2">
           <Badge variant={handoffStatus === "PENDING" ? "default" : "secondary"}>
             Pharmacy Handoff: {handoffStatus}
           </Badge>
@@ -361,7 +361,7 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
       )}
 
       {/* Patient & Allergy Alert Banner */}
-      <Card>
+      <Card data-tour="erx-allergies">
         <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
           <div>
             <div className="flex items-center gap-2">
@@ -494,7 +494,7 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card data-tour="erx-templates">
             <CardHeader>
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-teal-700" />
@@ -554,7 +554,7 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
 
         {/* Right: Multilingual Rx Item Builder */}
         <div className="space-y-6 lg:col-span-7">
-          <Card>
+          <Card data-tour="erx-medicines">
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>

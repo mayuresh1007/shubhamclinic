@@ -145,6 +145,7 @@ export function PosWorkspace() {
 
   const [h1ModalOpen, setH1ModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [refreshingPendingRx, setRefreshingPendingRx] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -157,11 +158,21 @@ export function PosWorkspace() {
     }
   }, []);
 
-  const loadPendingPrescriptions = useCallback(async () => {
-    const res = await fetch("/api/pharmacy/pending-prescriptions");
-    if (res.ok) {
-      const data = (await res.json()) as { prescriptions: PendingPrescription[] };
-      setPendingRxList(data.prescriptions);
+  const loadPendingPrescriptions = useCallback(async (showSpinFeedback = false) => {
+    setRefreshingPendingRx(true);
+    try {
+      const [res] = await Promise.all([
+        fetch("/api/pharmacy/pending-prescriptions"),
+        showSpinFeedback
+          ? new Promise((resolve) => setTimeout(resolve, 450))
+          : Promise.resolve(),
+      ]);
+      if (res.ok) {
+        const data = (await res.json()) as { prescriptions: PendingPrescription[] };
+        setPendingRxList(data.prescriptions);
+      }
+    } finally {
+      setRefreshingPendingRx(false);
     }
   }, []);
 
@@ -556,7 +567,7 @@ export function PosWorkspace() {
         {/* Left/Center: Barcode/Search + Cart */}
         <div className="space-y-6 lg:col-span-8">
           {/* Search & USB Barcode Input */}
-          <Card>
+          <Card data-tour="pos-search">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Barcode className="h-4 w-4 text-teal-700" />
@@ -649,7 +660,7 @@ export function PosWorkspace() {
           </Card>
 
           {/* Active Cart Table */}
-          <Card>
+          <Card data-tour="pos-cart">
             <CardHeader className="pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -887,25 +898,41 @@ export function PosWorkspace() {
         {/* Right: Pending Clinic Rx Pull + Totals & Checkout */}
         <div className="space-y-6 lg:col-span-4">
           {/* Live Pending Rx Handoffs */}
-          <Card>
+          <Card data-tour="pos-pending-rx">
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-base">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => void loadPendingPrescriptions(true)}
+                  disabled={refreshingPendingRx}
+                  className="flex items-center gap-2 text-left transition-opacity hover:opacity-80 disabled:opacity-70"
+                  title="Click to refresh pending Clinic e-Rx queue"
+                >
                   <ClipboardList className="h-4 w-4 text-teal-700" />
-                  <span>Pending Clinic e-Rx ({pendingRxList.length})</span>
-                </CardTitle>
+                  <span className="text-base font-semibold leading-none tracking-tight">
+                    Pending Clinic e-Rx ({pendingRxList.length})
+                  </span>
+                </button>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => void loadPendingPrescriptions()}
+                  disabled={refreshingPendingRx}
+                  aria-busy={refreshingPendingRx}
+                  onClick={() => void loadPendingPrescriptions(true)}
                   aria-label="Refresh pending prescriptions"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${refreshingPendingRx ? "animate-spin text-teal-700" : ""}`}
+                  />
                 </Button>
               </div>
               <CardDescription>
-                Prescriptions sent from Clinic OPD with status <code>PENDING</code>.
+                {refreshingPendingRx
+                  ? "Refreshing Clinic OPD queue..."
+                  : "Prescriptions sent from Clinic OPD with status "}
+                {!refreshingPendingRx && <code>PENDING</code>}
+                {!refreshingPendingRx && "."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -960,7 +987,7 @@ export function PosWorkspace() {
           </Card>
 
           {/* Checkout & GST Summary */}
-          <Card>
+          <Card data-tour="pos-checkout">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Checkout &amp; Rule 65 Summary</CardTitle>
             </CardHeader>
