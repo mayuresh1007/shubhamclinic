@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatSequentialDocNumber, getIndianFiscalYear } from "@/lib/domain/invoice-number";
+import {
+  extractTrailingSequence,
+  formatSequentialDocNumber,
+  getIndianFiscalYear,
+  getNextSequenceNumber,
+} from "@/lib/domain/invoice-number";
 
 describe("Indian FY sequential document numbering", () => {
   it("rolls over cleanly on April 1", () => {
@@ -14,5 +19,13 @@ describe("Indian FY sequential document numbering", () => {
     expect(formatSequentialDocNumber("opd", "26-27", 42)).toBe("OPD/26-27/00042");
     expect(() => formatSequentialDocNumber("INV", "2026", 1)).toThrow();
     expect(() => formatSequentialDocNumber("INV", "26-27", 0)).toThrow();
+  });
+
+  it("derives next collision-free sequence above existing records and tenant counters", () => {
+    expect(extractTrailingSequence("OPD/26-27/00005")).toBe(5);
+    expect(extractTrailingSequence("UHID-0007")).toBe(7);
+    expect(extractTrailingSequence(null)).toBe(0);
+    expect(getNextSequenceNumber(["OPD/26-27/00005", "OPD/26-27/00003"], 3)).toBe(6);
+    expect(getNextSequenceNumber([], 1)).toBe(2);
   });
 });

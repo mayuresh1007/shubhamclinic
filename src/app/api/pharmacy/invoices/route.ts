@@ -8,7 +8,11 @@ import {
   type GstRatePercent,
 } from "@/lib/domain/billing-math";
 import { ExpiredBatchError } from "@/lib/domain/fefo";
-import { formatSequentialDocNumber, getIndianFiscalYear } from "@/lib/domain/invoice-number";
+import {
+  formatSequentialDocNumber,
+  getIndianFiscalYear,
+  getNextSequenceNumber,
+} from "@/lib/domain/invoice-number";
 import {
   buildPosInvoiceCalculation,
   InsufficientStockError,
@@ -241,13 +245,27 @@ export const POST = withPermission(
         }
 
         const fiscalYear = getIndianFiscalYear(today);
-        const existingCount = await tx.salesInvoice.count({
-          where: tenantScope({ fiscalYear }),
+        const [existingCount, latestInvoice] = await Promise.all([
+          tx.salesInvoice.count({ where: tenantScope({ fiscalYear }) }),
+          tx.salesInvoice.findFirst({
+            where: tenantScope({ fiscalYear }),
+            orderBy: { invoiceNumber: "desc" },
+            select: { invoiceNumber: true },
+          }),
+        ]);
+        const storedInvFloor = tenant.currentFiscalYear === fiscalYear ? tenant.lastInvoiceSeq : 0;
+        const nextInvSeq = getNextSequenceNumber(
+          [latestInvoice?.invoiceNumber],
+          Math.max(storedInvFloor, existingCount),
+        );
+        await tx.tenant.update({
+          where: { id: session.tenantId },
+          data: { lastInvoiceSeq: nextInvSeq },
         });
         const invoiceNumber = formatSequentialDocNumber(
           tenant.invoicePrefix,
           fiscalYear,
-          existingCount + 1,
+          nextInvSeq,
         );
 
         const firstH1 = h1Entries[0];

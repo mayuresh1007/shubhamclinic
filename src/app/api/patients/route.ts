@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { maskPhone, withPermission } from "@/lib/auth/api-guard";
+import { getNextSequenceNumber } from "@/lib/domain/invoice-number";
 import { patientRegistrationSchema } from "@/lib/validation/clinic";
 
 export const POST = withPermission(
@@ -24,10 +25,16 @@ export const POST = withPermission(
         }
       }
 
-      const existingCount = await tx.patient.count({
-        where: tenantScope({}),
-      });
-      const uhid = `UHID-${String(existingCount + 1).padStart(4, "0")}`;
+      const [existingCount, latestPatient] = await Promise.all([
+        tx.patient.count({ where: tenantScope({}) }),
+        tx.patient.findFirst({
+          where: tenantScope({}),
+          orderBy: { uhid: "desc" },
+          select: { uhid: true },
+        }),
+      ]);
+      const nextUhidSeq = getNextSequenceNumber([latestPatient?.uhid], existingCount);
+      const uhid = `UHID-${String(nextUhidSeq).padStart(4, "0")}`;
 
       const created = await tx.patient.create({
         data: {

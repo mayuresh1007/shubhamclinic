@@ -18,6 +18,7 @@ function getSectionKey(pathname: string): string {
   if (pathname.startsWith("/clinic/erx/")) return "clinic-erx";
   if (pathname.startsWith("/clinic")) return "clinic-opd";
   if (pathname.startsWith("/pharmacy/grn")) return "pharmacy-grn";
+  if (pathname.startsWith("/pharmacy/alerts")) return "pharmacy-alerts";
   if (pathname.startsWith("/pharmacy/h1-register")) return "pharmacy-h1";
   if (pathname.startsWith("/pharmacy") && !pathname.includes("/print")) return "pharmacy-pos";
   return "other";
@@ -172,6 +173,27 @@ function getTourSteps(section: string, role: UserRole): TourStep[] {
           role === "OWNER"
             ? "As Owner, you also see full GRN costs and landed unit rates below."
             : "Wholesale purchase costs remain hidden from non-Owner roles in Recent GRNs.",
+      },
+    ];
+  }
+
+  if (section === "pharmacy-alerts") {
+    return [
+      {
+        id: "alerts-low-stock",
+        target: "alerts-low-stock",
+        title: "Step 1: Monitor Low & Out-of-Stock Medicines",
+        description:
+          "Sellable stock excludes expired batches and doctor samples so dead stock never hides a shortage. Use 'Restock in GRN' to pre-stage suggested strips immediately.",
+        tryHint: "Adjust Expiry Window above to inspect batches expiring within 30–180 days.",
+      },
+      {
+        id: "alerts-expiry",
+        target: "alerts-expiry",
+        title: "Step 2: Pull Expired Quarantine & Near-Expiry Batches",
+        description:
+          "Review expired stock still sitting on shelves and near-expiry batches with exact rack locations.",
+        tryHint: "Expired batches are hard-blocked at POS checkout automatically.",
       },
     ];
   }

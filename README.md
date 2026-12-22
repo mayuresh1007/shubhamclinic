@@ -26,8 +26,9 @@ It supports **6 role-based staff accounts (RBAC)** enforced at both the Next.js 
 - **Multi-Tenant Isolation:** Every database table and query scopes by `tenantId` from the verified HTTP-only HMAC session (`cm_session`).
 - **Clinic OPD & Family Profiles:** Mobile-number family search, DPDP consent logging, sequential `UHID` & `OPD/YY-YY/xxxxx` Entry 74 GST-exempt receipts with exact-paisa Cash/UPI splits.
 - **Smart e-Rx & Handoff:** Vitals capture, 4 one-click clinical diagnosis templates, trilingual (`EN` / `MR` / `HI`) dosage instructions, branded A4/A5 print view, and one-click **Send to Pharmacy**.
-- **Keyboard-First Pharmacy POS:** `F2` / barcode scan / brand & salt search, live Clinic e-Rx pull, FEFO auto-batch selection, hard block when `expiryDate <= today`, floored loose-tablet MRP caps, and `F10` checkout.
-- **Purchase GRN & Schemes:** Integer base-unit stock tracking, `10+1` free-scheme landed unit cost calculation, doctor sample ITC exclusion, and automatic intra-state (`CGST+SGST`) vs. inter-state (`IGST`) detection.
+- **Keyboard-First Pharmacy POS:** `F2` / barcode scan / brand & salt search, live Clinic e-Rx pull (20-minute background polling + spinning manual refresh), FEFO auto-batch selection, hard block when `expiryDate <= today`, floored loose-tablet MRP caps, low-stock warnings, and `F10` checkout.
+- **Purchase GRN, Suppliers & Stock Alerts:** Integer base-unit stock tracking, `10+1` free-scheme landed unit cost calculation, doctor sample ITC exclusion, intra/inter-state GST detection, in-app **+ Add Distributor / Edit** supplier management, and real-time **Stock Alerts** (`/pharmacy/alerts`) with navbar badges and 1-click GRN restock.
+- **Interactive Guided Tour:** Role- and screen-aware `Step 1 → Next → Finish` onboarding walkthrough built into the top navbar.
 - **Rule 65 & Schedule H1 Compliance:** Mandatory H1 patient & prescriber capture modal, append-only `schedule_h1_register` and `audit_logs`, and **80mm Thermal** + **A5 GST Tax Invoice** print views with DL Forms `20`, `20B`, `21`, `21B`.
 - **Zero Float Math:** Stock stored as integer base units (`Int`); money computed in `BigInt` paise and stored as `Decimal(12, 2)`.
 
@@ -108,14 +109,14 @@ Open **`http://localhost:3000/login`** in your browser.
 
 ---
 
-## Demo Staff Logins (Seeded)
+## Staff Logins (Seeded)
 
-Default demo password: `ChangeMe@2026!` (change before deploying with real clinic data).
+`mayuresh@shivalay.in` and `shubham@shivalay.in` use password **`shivalay@123`** (other demo accounts default to `ChangeMe@2026!`).
 
 | Role | Email | Default Workspace |
 | :--- | :--- | :--- |
-| `OWNER` | `owner@aarogyacare.example` | `/clinic` |
-| `DOCTOR` | `doctor@aarogyacare.example` | `/clinic` |
+| `OWNER` *(default on `/login`)* | `mayuresh@shivalay.in` | `/clinic` |
+| `DOCTOR` | `shubham@shivalay.in` | `/clinic` |
 | `RECEPTIONIST` | `reception@aarogyacare.example` | `/clinic` |
 | `PHARMACIST` | `pharmacist@aarogyacare.example` | `/pharmacy` |
 | `INVENTORY_MANAGER` | `inventory@aarogyacare.example` | `/pharmacy/grn` |

@@ -7,22 +7,24 @@
 ## 1. Getting Started & Staff Sign-In
 
 ### Starting the App & Interactive Guided Tour
+
 - **Development mode:** `npm run dev` (includes one-click demo quick-fill buttons on `/login`)
 - **Production mode:** `npm run build` followed by `npm run start`
 - **Seed demo store & users:** `npm run db:seed`
-- **In-App Guided Tour (Step-by-Step Onboarding):** On your first visit to any screen (`/clinic`, `/clinic/erx/[id]`, `/pharmacy`, `/pharmacy/grn`, or `/pharmacy/h1-register`), an interactive **Step 1 → Next → Finish Tour** spotlight guide launches automatically tailored to your role. You can relaunch it anytime from the **Guided Tour** button in the top navigation bar.
+- **In-App Guided Tour (Step-by-Step Onboarding):** On your first visit to any screen (`/clinic`, `/clinic/erx/[id]`, `/pharmacy`, `/pharmacy/grn`, `/pharmacy/alerts`, or `/pharmacy/h1-register`), an interactive **Step 1 → Next → Finish Tour** spotlight guide launches automatically tailored to your role. You can relaunch it anytime from the **Guided Tour** button in the top navigation bar.
 
-### Demo Staff Accounts (`prisma/seed.ts`)
-Open `/login` and sign in using the demo accounts below (shared demo password: `ChangeMe@2026!`):
+### Staff Accounts (`prisma/seed.ts`)
 
-| Role | Demo User | Email | Default Home | Top Nav Tabs Visible |
-| :--- | :--- | :--- | :--- | :--- |
-| **`DOCTOR`** | Dr. Ananya Deshmukh (`MBBS, MD`, `MMC-2016-045812`) | `doctor@aarogyacare.example` | `/clinic` | `Clinic OPD`, `H1 Register` |
-| **`RECEPTIONIST`** | Sneha Joshi | `reception@aarogyacare.example` | `/clinic` | `Clinic OPD` |
-| **`PHARMACIST`** | Vikram Patil | `pharmacist@aarogyacare.example` | `/pharmacy` | `Pharmacy POS`, `H1 Register` |
-| **`INVENTORY_MANAGER`** | Mahesh Shinde | `inventory@aarogyacare.example` | `/pharmacy/grn` | `Purchase GRN`, `H1 Register` |
-| **`ACCOUNTANT`** | Priya Nair | `accountant@aarogyacare.example` | `/pharmacy/h1-register` | `H1 Register` |
-| **`OWNER`** | Rajesh Kulkarni | `owner@aarogyacare.example` | `/clinic` | `Clinic OPD`, `Pharmacy POS`, `Purchase GRN`, `H1 Register` |
+Open `/login` and sign in using the accounts below (note: `mayuresh@shivalay.in` and `shubham@shivalay.in` use password **`shivalay@123`**; other demo accounts use `ChangeMe@2026!`):
+
+| Role                                | Name                              | Email                            | Default Home            | Top Nav Tabs Visible                                        |
+| :---------------------------------- | :-------------------------------- | :------------------------------- | :---------------------- | :---------------------------------------------------------- |
+| **`OWNER`** _(default on `/login`)_ | Mayuresh                          | `mayuresh@shivalay.in`           | `/clinic`               | `Clinic OPD`, `Pharmacy POS`, `Purchase GRN`, `Stock Alerts`, `H1 Register` |
+| **`DOCTOR`**                        | Dr. Shubham (`BAMS`, `999999999`) | `shubham@shivalay.in`            | `/clinic`               | `Clinic OPD`, `H1 Register`                                                 |
+| **`RECEPTIONIST`**                  | Sneha Joshi                       | `reception@aarogyacare.example`  | `/clinic`               | `Clinic OPD`                                                                |
+| **`PHARMACIST`**                    | Vikram Patil                      | `pharmacist@aarogyacare.example` | `/pharmacy`             | `Pharmacy POS`, `Stock Alerts`, `H1 Register`                               |
+| **`INVENTORY_MANAGER`**             | Mahesh Shinde                     | `inventory@aarogyacare.example`  | `/pharmacy/grn`         | `Purchase GRN`, `Stock Alerts`, `H1 Register`                               |
+| **`ACCOUNTANT`**                    | Priya Nair                        | `accountant@aarogyacare.example` | `/pharmacy/h1-register` | `Stock Alerts`, `H1 Register`                                               |
 
 ---
 
@@ -46,9 +48,10 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 
 ### Role 1: `DOCTOR` — Clinical Consultation & Smart e-Rx Manual
 
-**Sign in as:** `doctor@aarogyacare.example` → redirects to `/clinic`.
+**Sign in as:** `shubham@shivalay.in` (password: `shivalay@123`) → redirects to `/clinic`.
 
 #### What a Doctor Can & Cannot Do
+
 - **Allowed:** Search patients/families, register patients with DPDP consent, issue/manage OPD tokens (`WAITING` → `IN_CONSULTATION` → `COMPLETED`), open **Smart e-Rx Builder** (`/clinic/erx/[consultationId]`), print A4/A5 prescriptions, push prescriptions to Pharmacy (`pharmacyHandoffStatus = 'PENDING'`), and view the **H1 Register** (`/pharmacy/h1-register`).
 - **Restricted (`403`):** Cannot operate the Pharmacy POS billing counter (`/pharmacy`), cannot post Purchase GRNs (`/pharmacy/grn`), and cannot view distributor purchase rates or store profit margins.
 
@@ -77,10 +80,10 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 
 5. **Set Diagnosis (Manual or Quick Template):**
    - Either click one of the 4 one-click **Quick Templates** to pre-fill **Clinical Diagnosis**, **Advice / Clinical Notes**, and standard medicine lines:
-     1. *Acute Viral Fever / URTI*
-     2. *Acute Bacterial Pharyngitis*
-     3. *Acid Peptic Disease / Gastritis*
-     4. *Type 2 DM + Hypertension Follow-up*
+     1. _Acute Viral Fever / URTI_
+     2. _Acute Bacterial Pharyngitis_
+     3. _Acid Peptic Disease / Gastritis_
+     4. _Type 2 DM + Hypertension Follow-up_
    - Or type a custom **Clinical Diagnosis**, **Advice / Clinical Notes**, and **Follow-up Date**.
 
 6. **Build Multilingual Medicines List:**
@@ -111,6 +114,7 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 **Sign in as:** `reception@aarogyacare.example` → redirects to `/clinic`.
 
 #### What a Receptionist Can & Cannot Do
+
 - **Allowed:** Patient lookup & family profile search by mobile number, new patient registration with DPDP consent, issuing walk-in/appointment tokens, collecting GST-exempt Entry 74 consultation fees (`CASH`, `UPI`, `SPLIT`, `CREDIT`), updating queue status (`WAITING` / `IN_CONSULTATION` / `COMPLETED`), and printing OPD Consultation Receipts (`/clinic/receipts/[id]`).
 - **Restricted (`403`):** Cannot open **e-Rx Builder** (`e-Rx Builder` button is hidden and `/clinic/erx/*` is blocked), cannot view **H1 Register**, cannot open **Pharmacy POS** (`/pharmacy`), and cannot open **Purchase GRN** (`/pharmacy/grn`).
 
@@ -149,6 +153,7 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 **Sign in as:** `pharmacist@aarogyacare.example` → redirects to `/pharmacy`.
 
 #### What a Pharmacist Can & Cannot Do
+
 - **Allowed:** Operate the **Pharmacy POS Counter** (`/pharmacy`), pull pending Clinic OPD prescriptions, scan barcodes / search catalog, dispense loose tablets & full strips, manage **Schedule H1 Checkout Modal**, print **80mm Thermal / A5 GST Invoices** (`/pharmacy/invoices/[id]/print`), and view **H1 Register** (`/pharmacy/h1-register`).
 - **Restricted (`403`):** Cannot access **Clinic OPD** (`/clinic`), cannot author e-Rx, cannot access **Purchase GRN** (`/pharmacy/grn`), and cannot see wholesale `purchaseRatePerStrip` or `landedUnitCost` (owner purchase rates are stripped from POS APIs).
 
@@ -161,14 +166,14 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
    - **`F10`**: Triggers **Save & Print Invoice** (or opens the Schedule H1 modal first if any H1 item is in the cart).
 
 2. **Workflow A — Dispense a Pending Clinic OPD e-Rx:**
-   - Check the **Pending Clinic e-Rx** panel on the right (polls automatically every 15s, or click refresh).
+   - Check the **Pending Clinic e-Rx** panel on the right (polls automatically every 20 minutes, or click the **`Pending Clinic e-Rx`** header / refresh arrow to sync immediately).
    - Review the prescription card (`RX/26-27/xxxxx`, patient name & UHID, doctor name, **Allergies**, and prescribed medicines/units).
    - Click **Pull to Cart**:
      - All available prescribed medicines populate the cart automatically using **FEFO** (`earliest expiryDate > today` with stock).
      - Patient name, age, address, and prescribing doctor name, qualification, and registration number bind silently to the checkout session so **Rule 65** and **Schedule H1** fields are pre-filled.
 
 3. **Workflow B — Direct Counter / USB Barcode Billing:**
-   - Press **`F2`**, scan a barcode (e.g., `8901117000011` for *Dolo 650* or `8901117000448` for *Alprax 0.5*) and press **`Enter`**, or type brand/salt/SKU (`Paracetamol`, `MED-001`) and press **`Enter`**.
+   - Press **`F2`**, scan a barcode (e.g., `8901117000011` for _Dolo 650_ or `8901117000448` for _Alprax 0.5_) and press **`Enter`**, or type brand/salt/SKU (`Paracetamol`, `MED-001`) and press **`Enter`**.
    - Check the **Batch (FEFO)** selector on each cart line:
      - Active earliest-expiry batch is marked **`[FEFO]`** and chosen automatically.
      - Expired batches (`expiryDate <= today`, e.g., `EXP-001-OLD`) are tagged **`[EXPIRED BLOCKED]`** and disabled—neither UI nor API allows billing expired stock.
@@ -200,6 +205,7 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 **Sign in as:** `inventory@aarogyacare.example` → redirects to `/pharmacy/grn`.
 
 #### What an Inventory Manager Can & Cannot Do
+
 - **Allowed:** Enter distributor **Purchase GRNs** (`/pharmacy/grn`), receive paid + free-scheme (`10+1`) units, mark doctor sample batches (`isSample`), create/top-up inventory batches with rack locations, and view the **H1 Register** (`/pharmacy/h1-register`).
 - **Restricted (`403` / Masked):** Cannot access **Clinic OPD** (`/clinic`), cannot bill on **Pharmacy POS** (`/pharmacy`), and **cannot see wholesale financial costs/totals** in **Recent Purchase GRNs** (`subtotal`, `taxableValue`, `landedUnitCost`, `grandTotal` are omitted because `purchase_rates:read` is strictly `OWNER`-only).
 
@@ -222,7 +228,12 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 
 3. **Post GRN to Live FEFO Stock:**
    - Click **Post GRN & Update Batch Stock**.
-   - Generates sequential `GRN/26-27/xxxxx`, increments or creates `inventory_batches` with `paidUnits + freeUnits`, computes `landedUnitCost` internally, and records `GRN_POSTED` in `audit_logs`.
+   - Generates sequential `GRN/26-27/xxxxx`, increments or creates `inventory_batches` with `paidUnits + freeUnits`, computes `landedUnitCost` internally, refreshes the **Stock Alerts** count, and records `GRN_POSTED` in `audit_logs`.
+
+4. **Monitor Low-Stock & Expiry Alerts (`/pharmacy/alerts`):**
+   - Look at the **`Stock Alerts`** badge in the top navigation bar (red when items are out of stock or expired on shelves; amber for low-stock / near-expiry) or the **Low-Stock Alerts** panel on `/pharmacy/grn`.
+   - Sellable stock counts **only non-expired, non-sample active batches** so expired/sample stock never hides a shortage.
+   - Click **Restock** (on `/pharmacy/grn`) or **Restock in GRN** (on `/pharmacy/alerts`) to pre-stage suggested strips straight into the GRN batch form.
 
 ---
 
@@ -231,6 +242,7 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 **Sign in as:** `accountant@aarogyacare.example` → redirects to `/pharmacy/h1-register`.
 
 #### What an Accountant Can & Cannot Do
+
 - **Allowed:** Inspect the append-only **Statutory Schedule H1 Register** (`/pharmacy/h1-register`), view sales invoices & tax splits via GST/audit APIs (`reports:gst`, `audit_logs:read`, `h1_register:read`), and check GRN header/ITC metadata (`GET /api/pharmacy/grn` excludes wholesale purchase margins unless `OWNER`).
 - **Restricted (`403`):** Cannot register patients, cannot author prescriptions, cannot create POS bills, cannot post GRNs, and cannot modify/delete finalized invoices or H1 register rows (all legal records are append-only).
 
@@ -247,10 +259,11 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 
 ### Role 6: `OWNER` — Full Clinic, Pharmacy, Cost & Margin Oversight Manual
 
-**Sign in as:** `owner@aarogyacare.example` → redirects to `/clinic`.
+**Sign in as:** `mayuresh@shivalay.in` (password: `shivalay@123`; default on `/login`) → redirects to `/clinic`.
 
 #### What an Owner Can Do
-- Holds all 14 RBAC permissions across every workspace: **Clinic OPD**, **Smart e-Rx Builder**, **Pharmacy POS**, **Purchase GRN**, **H1 Register**, plus exclusive **`purchase_rates:read`** access.
+
+- Holds all 14 RBAC permissions across every workspace: **Clinic OPD**, **Smart e-Rx Builder**, **Pharmacy POS**, **Purchase GRN** (including **+ Add Distributor / Edit**), **Stock Alerts** (`/pharmacy/alerts`), **H1 Register**, plus exclusive **`purchase_rates:read`** access.
 
 #### Owner Key Capabilities & Oversight Workflows
 
@@ -264,17 +277,17 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 
 ## 4. Quick Role Permissions Summary Matrix
 
-| Capability | `OWNER` | `DOCTOR` | `RECEPTIONIST` | `PHARMACIST` | `INVENTORY_MANAGER` | `ACCOUNTANT` |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Patient Search & DPDP Registration | Yes | Yes | Yes | No | No | No |
-| OPD Token Queue & Entry 74 Billing | Yes | Yes | Yes | No | No | No |
-| Smart e-Rx Builder & Send to Pharmacy | Yes | Yes | No | No | No | No |
-| Pharmacy POS Counter & Rule 65 Print | Yes | No | No | Yes | No | No |
-| Schedule H1 Register Capture (`write`) | Yes | No | No | Yes | No | No |
-| Schedule H1 Register Read (`/pharmacy/h1-register`) | Yes | Yes | No | Yes | Yes | Yes |
-| Purchase GRN Stock Intake | Yes | No | No | No | Yes | No |
-| View Wholesale Purchase Rates / Costs | **Yes** | No | No | No | No | No |
-| GST Reports & Audit Logs (`API`) | Yes | No | No | No | No | Yes |
+| Capability                                          | `OWNER` | `DOCTOR` | `RECEPTIONIST` | `PHARMACIST` | `INVENTORY_MANAGER` | `ACCOUNTANT` |
+| :-------------------------------------------------- | :-----: | :------: | :------------: | :----------: | :-----------------: | :----------: |
+| Patient Search & DPDP Registration                  |   Yes   |   Yes    |      Yes       |      No      |         No          |      No      |
+| OPD Token Queue & Entry 74 Billing                  |   Yes   |   Yes    |      Yes       |      No      |         No          |      No      |
+| Smart e-Rx Builder & Send to Pharmacy               |   Yes   |   Yes    |       No       |      No      |         No          |      No      |
+| Pharmacy POS Counter & Rule 65 Print                |   Yes   |    No    |       No       |     Yes      |         No          |      No      |
+| Schedule H1 Register Capture (`write`)              |   Yes   |    No    |       No       |     Yes      |         No          |      No      |
+| Schedule H1 Register Read (`/pharmacy/h1-register`) |   Yes   |   Yes    |       No       |     Yes      |         Yes         |     Yes      |
+| Purchase GRN Stock Intake                           |   Yes   |    No    |       No       |      No      |         Yes         |      No      |
+| View Wholesale Purchase Rates / Costs               | **Yes** |    No    |       No       |      No      |         No          |      No      |
+| GST Reports & Audit Logs (`API`)                    |   Yes   |    No    |       No       |      No      |         No          |     Yes      |
 
 ---
 

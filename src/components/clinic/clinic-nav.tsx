@@ -1,12 +1,20 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, PackagePlus, Pill, ShieldAlert, Stethoscope } from "lucide-react";
+import { BellRing, LogOut, PackagePlus, Pill, ShieldAlert, Stethoscope } from "lucide-react";
 import type { UserRole } from "@prisma/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GuidedTour } from "@/components/onboarding/guided-tour";
+
+const ALERT_ROLES: readonly UserRole[] = [
+  "OWNER",
+  "PHARMACIST",
+  "INVENTORY_MANAGER",
+  "ACCOUNTANT",
+];
 
 const NAV_LINKS = [
   {
@@ -28,6 +36,12 @@ const NAV_LINKS = [
     roles: ["OWNER", "INVENTORY_MANAGER"] as const,
   },
   {
+    href: "/pharmacy/alerts",
+    label: "Stock Alerts",
+    icon: BellRing,
+    roles: ["OWNER", "PHARMACIST", "INVENTORY_MANAGER", "ACCOUNTANT"] as const,
+  },
+  {
     href: "/pharmacy/h1-register",
     label: "H1 Register",
     icon: ShieldAlert,
@@ -44,6 +58,48 @@ export function ClinicNav({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const [alertBadge, setAlertBadge] = useState<{
+    total: number;
+    critical: number;
+  }>({ total: 0, critical: 0 });
+
+  const canSeeAlerts = ALERT_ROLES.includes(role);
+
+  const loadAlertSummary = useCallback(async () => {
+    if (!canSeeAlerts) return;
+    try {
+      const res = await fetch("/api/pharmacy/alerts");
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        summary?: {
+          outOfStockCount: number;
+          expiredBatchCount: number;
+          totalAlertCount: number;
+        };
+      };
+      if (data.summary) {
+        setAlertBadge({
+          total: data.summary.totalAlertCount,
+          critical: data.summary.outOfStockCount + data.summary.expiredBatchCount,
+        });
+      }
+    } catch {
+      // Non-blocking UI badge check
+    }
+  }, [canSeeAlerts]);
+
+  useEffect(() => {
+    if (!canSeeAlerts) return;
+    void loadAlertSummary();
+
+    const onInventoryUpdated = () => {
+      void loadAlertSummary();
+    };
+    window.addEventListener("pharmacy-inventory-updated", onInventoryUpdated);
+    return () => {
+      window.removeEventListener("pharmacy-inventory-updated", onInventoryUpdated);
+    };
+  }, [canSeeAlerts, loadAlertSummary, pathname]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -81,6 +137,18 @@ export function ClinicNav({
                 >
                   <Icon className="h-4 w-4" />
                   <span>{item.label}</span>
+                  {item.href === "/pharmacy/alerts" && alertBadge.total > 0 && (
+                    <span
+                      className={`ml-0.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none ${
+                        alertBadge.critical > 0
+                          ? "bg-red-600 text-white"
+                          : "bg-amber-500 text-white"
+                      }`}
+                      title={`${alertBadge.total} active stock/expiry alert(s)`}
+                    >
+                      {alertBadge.total}
+                    </span>
+                  )}
                 </Link>
               );
             })}

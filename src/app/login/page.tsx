@@ -9,12 +9,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 const DEMO_ACCOUNTS = [
-  { label: "Doctor", email: "doctor@aarogyacare.example" },
-  { label: "Receptionist", email: "reception@aarogyacare.example" },
-  { label: "Owner", email: "owner@aarogyacare.example" },
-  { label: "Pharmacist", email: "pharmacist@aarogyacare.example" },
-  { label: "Inventory Mgr", email: "inventory@aarogyacare.example" },
-  { label: "Accountant", email: "accountant@aarogyacare.example" },
+  { label: "Owner (Mayuresh)", email: "mayuresh@shivalay.in", password: "shivalay@123" },
+  { label: "Doctor (Dr. Shubham)", email: "shubham@shivalay.in", password: "shivalay@123" },
+  { label: "Receptionist", email: "reception@aarogyacare.example", password: "ChangeMe@2026!" },
+  { label: "Pharmacist", email: "pharmacist@aarogyacare.example", password: "ChangeMe@2026!" },
+  { label: "Inventory Mgr", email: "inventory@aarogyacare.example", password: "ChangeMe@2026!" },
+  { label: "Accountant", email: "accountant@aarogyacare.example", password: "ChangeMe@2026!" },
 ] as const;
 
 function defaultRouteForRole(role?: string): string {
@@ -32,8 +32,8 @@ function defaultRouteForRole(role?: string): string {
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("doctor@aarogyacare.example");
-  const [password, setPassword] = useState("ChangeMe@2026!");
+  const [email, setEmail] = useState("mayuresh@shivalay.in");
+  const [password, setPassword] = useState("shivalay@123");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -85,7 +85,7 @@ export default function LoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="doctor@aarogyacare.example"
+                placeholder="mayuresh@shivalay.in"
               />
             </div>
 
@@ -126,7 +126,7 @@ export default function LoginPage() {
                     size="sm"
                     onClick={() => {
                       setEmail(acct.email);
-                      setPassword("ChangeMe@2026!");
+                      setPassword(acct.password);
                     }}
                   >
                     {acct.label}

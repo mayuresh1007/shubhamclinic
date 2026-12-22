@@ -3,7 +3,11 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { DomainError, withPermission } from "@/lib/auth/api-guard";
 import { paiseToRupees } from "@/lib/domain/billing-math";
-import { formatSequentialDocNumber, getIndianFiscalYear } from "@/lib/domain/invoice-number";
+import {
+  formatSequentialDocNumber,
+  getIndianFiscalYear,
+  getNextSequenceNumber,
+} from "@/lib/domain/invoice-number";
 import { calculateOpdConsultationBilling } from "@/lib/domain/opd-billing";
 import { createQueueTokenSchema } from "@/lib/validation/clinic";
 
@@ -133,11 +137,23 @@ export const POST = withPermission(
       }
 
       const currentFy = getIndianFiscalYear();
-      const currentTenant = await tx.tenant.findUniqueOrThrow({
-        where: { id: session.tenantId },
-      });
+      const [currentTenant, latestConsultation, fyCount] = await Promise.all([
+        tx.tenant.findUniqueOrThrow({ where: { id: session.tenantId } }),
+        tx.consultation.findFirst({
+          where: tenantScope({ fiscalYear: currentFy }),
+          orderBy: { receiptNumber: "desc" },
+          select: { receiptNumber: true },
+        }),
+        tx.consultation.count({
+          where: tenantScope({ fiscalYear: currentFy }),
+        }),
+      ]);
 
-      const nextOpdSeq = currentTenant.currentFiscalYear === currentFy ? currentTenant.lastOpdSeq + 1 : 1;
+      const storedFloor = currentTenant.currentFiscalYear === currentFy ? currentTenant.lastOpdSeq : 0;
+      const nextOpdSeq = getNextSequenceNumber(
+        [latestConsultation?.receiptNumber],
+        Math.max(storedFloor, fyCount),
+      );
       await tx.tenant.update({
         where: { id: session.tenantId },
         data: {

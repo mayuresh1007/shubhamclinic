@@ -32,3 +32,33 @@ export function formatSequentialDocNumber(
   }
   return `${prefix.trim().toUpperCase()}/${fiscalYear}/${String(sequence).padStart(padLength, "0")}`;
 }
+
+/**
+ * Extracts the numeric sequence from the end of a sequential document number
+ * (e.g. "OPD/26-27/00005" -> 5, "UHID-0007" -> 7). Returns 0 if unparseable.
+ */
+export function extractTrailingSequence(docNumber: string | null | undefined): number {
+  if (!docNumber) return 0;
+  const match = /(\d+)$/.exec(docNumber.trim());
+  if (!match?.[1]) return 0;
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+/**
+ * Computes the next collision-free positive integer sequence from existing
+ * document numbers and/or row count + stored counter floor.
+ */
+export function getNextSequenceNumber(
+  existingValues: readonly (string | null | undefined)[],
+  minimumFloor = 0,
+): number {
+  let maxSeq = Math.max(0, Math.floor(minimumFloor));
+  for (const val of existingValues) {
+    const seq = extractTrailingSequence(val);
+    if (seq > maxSeq) {
+      maxSeq = seq;
+    }
+  }
+  return maxSeq + 1;
+}

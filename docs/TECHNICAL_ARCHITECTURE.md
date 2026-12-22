@@ -17,24 +17,26 @@ prisma/
   schema.prisma             # 14 core multi-tenant tables + enums
   seed.ts                   # Demo tenant, 6 RBAC users, 2 distributors, 50 medicines, batches & samples
   seed-data/medicines.ts    # 50 realistic Indian medicines (OTC/H/H1, 0/5/12/18% GST)
-  migrations/               # 0001_init, 0002_clinic_opd_erx
+  migrations/               # 0001_init, 0002_clinic_opd_erx, 0003_distributor_audit_actions
 src/
   middleware.ts             # Edge HMAC session gate + verified header injection
   app/
     page.tsx                # Landing overview
+    icon.svg                # App favicon
     login/page.tsx          # Staff authentication UI
     clinic/...              # Clinic OPD, Entry 74 Receipt print, Smart e-Rx & print
-    pharmacy/...            # Pharmacy POS, Purchase GRN, H1 Register, 80mm/A5 invoice print
-    api/...                 # 17 route handlers grouped under auth/, patients/, clinic/, pharmacy/
+    pharmacy/...            # Pharmacy POS, Purchase GRN, Stock Alerts, H1 Register, 80mm/A5 invoice print
+    api/...                 # 18 route handlers grouped under auth/, patients/, clinic/, pharmacy/
   components/
     clinic/                 # clinic-nav, opd-workspace, erx-builder, print-controls
-    pharmacy/               # pos-workspace, grn-workspace, schedule-h1-modal, invoice-print-controls
-    ui/                     # badge, button, card, input, label
+    onboarding/             # guided-tour (role- and route-aware walkthrough)
+    pharmacy/               # pos-workspace, grn-workspace, alerts-workspace, distributor-modal, schedule-h1-modal, invoice-print-controls
+    ui/                     # badge (<span>), button, card, input, label
   lib/
-    db.ts                   # Singleton PrismaClient
+    db.ts                   # Singleton PrismaClient (@prisma/adapter-pg + pg, IPv4-first + c-ares fallback for Neon)
     auth/                   # password, session, edge-session, server-session, rbac, api-guard
     domain/                 # billing-math, fefo, invoice-number, opd-billing, erx-templates
-    pharmacy/               # pos-domain, grn-domain + __tests__/
+    pharmacy/               # pos-domain, grn-domain, inventory-alerts + __tests__/
     validation/             # compliance, clinic, pharmacy
 ```
 
@@ -105,7 +107,8 @@ Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tran
 
 ### 4.4 OPD Billing, Document Numbering & e-Rx Templates
 - [opd-billing.ts](file:///d:/Ai/medical/src/lib/domain/opd-billing.ts): Enforces GST-exempt Entry 74 consultation billing and `SPLIT` payment validation (`cashPaise + upiPaise === feePaise`).
-- [invoice-number.ts](file:///d:/Ai/medical/src/lib/domain/invoice-number.ts): Indian fiscal year helper (`getIndianFiscalYear` rolling over April 1, e.g. `26-27`) and `formatSequentialDocNumber(prefix, fy, seq)` (`INV/26-27/00001`, `OPD/26-27/00001`, `GRN/26-27/00001`, `RX/26-27/00001`).
+- [invoice-number.ts](file:///d:/Ai/medical/src/lib/domain/invoice-number.ts): Indian fiscal year helper (`getIndianFiscalYear` rolling over April 1, e.g. `26-27`), `formatSequentialDocNumber(prefix, fy, seq)` (`INV/26-27/00001`, `OPD/26-27/00001`, `GRN/26-27/00001`, `RX/26-27/00001`), and collision-proof `extractTrailingSequence` / `getNextSequenceNumber` used across OPD tokens, e-Rx, POS invoices, GRNs, and patient `UHID`s.
+- [inventory-alerts.ts](file:///d:/Ai/medical/src/lib/pharmacy/inventory-alerts.ts): Shared `computeSellableUnits`, `getMedicineStockStatus`, and `evaluateInventoryAlerts` (counting only non-expired, non-sample active batches for low/out-of-stock thresholds plus quarantine & near-expiry windows).
 - [erx-templates.ts](file:///d:/Ai/medical/src/lib/domain/erx-templates.ts): `DIAGNOSIS_TEMPLATES` and `buildAllLanguageInstructions` (`EN`, `MR`, `HI`).
 
 ---
@@ -125,7 +128,8 @@ Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tran
 | `/api/clinic/prescriptions` | `POST` | `prescriptions:write` | Save consultation diagnosis, vitals, draft e-Rx |
 | `/api/clinic/prescriptions/[id]` | `GET` | `prescriptions:write` | Fetch single e-Rx by ID |
 | `/api/clinic/prescriptions/[id]/send-to-pharmacy` | `POST` | `prescriptions:write` | Set `pharmacyHandoffStatus = 'PENDING'`, mark consult `COMPLETED` |
-| `/api/pharmacy/catalog` | `GET` | `pos:bill \| inventory:grn \| inventory:adjust` | Search medicines (`q` or exact `barcode`), return batches & `recommendedBatchId` |
+| `/api/pharmacy/catalog` | `GET` | `pos:bill \| inventory:grn \| inventory:adjust` | Search medicines (`q` or exact `barcode`), return batches, `stockStatus`, & `recommendedBatchId` |
+| `/api/pharmacy/alerts` | `GET` | `pos:bill \| inventory:grn \| inventory:adjust \| reports:gst` | Evaluate low/out-of-stock (`sellableUnits <= reorderLevelUnits`) & expired/near-expiry batches (`?nearExpiryDays=90`) |
 | `/api/pharmacy/pending-prescriptions` | `GET` | `pos:bill` | Pull Clinic `PENDING` e-Rx queue resolved with FEFO batches |
 | `/api/pharmacy/invoices` | `GET`, `POST` | GET: `pos:bill \| reports:gst \| h1_register:read`; POST: `pos:bill` | List sales invoices / atomic POS checkout + stock decrement + H1 register + audit logs |
 | `/api/pharmacy/distributors` | `GET`, `POST` | GET: `inventory:grn \| reports:gst`; POST: `inventory:grn \| tenant:manage` | List tenant distributors (`?includeInactive=true` optional) / create supplier (`DISTRIBUTOR_CREATED` audit log) |

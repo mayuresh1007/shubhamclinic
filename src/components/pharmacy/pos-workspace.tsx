@@ -16,7 +16,13 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -59,6 +65,8 @@ export interface PosMedicineItem {
   dosageForm: string;
   packLabel: string;
   unitsPerStrip: number;
+  reorderLevelUnits?: number;
+  stockStatus?: "OUT_OF_STOCK" | "LOW_STOCK" | "OK";
   recommendedBatchId: string | null;
   totalAvailableUnits: number;
   batches: PosBatchOption[];
@@ -123,11 +131,15 @@ export function PosWorkspace() {
   const [catalog, setCatalog] = useState<PosMedicineItem[]>([]);
   const [highlightedIdx, setHighlightedIdx] = useState(0);
   const [pendingRxList, setPendingRxList] = useState<PendingPrescription[]>([]);
-  const [recentInvoices, setRecentInvoices] = useState<RecentInvoiceSummary[]>([]);
+  const [recentInvoices, setRecentInvoices] = useState<RecentInvoiceSummary[]>(
+    [],
+  );
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [linkedRxId, setLinkedRxId] = useState<string | null>(null);
-  const [linkedConsultationId, setLinkedConsultationId] = useState<string | null>(null);
+  const [linkedConsultationId, setLinkedConsultationId] = useState<
+    string | null
+  >(null);
   const [linkedPatientId, setLinkedPatientId] = useState<string | null>(null);
 
   const [customerName, setCustomerName] = useState("Walk-In Customer");
@@ -137,9 +149,9 @@ export function PosWorkspace() {
   const [doctorQualification, setDoctorQualification] = useState("");
   const [doctorRegNo, setDoctorRegNo] = useState("");
 
-  const [paymentMode, setPaymentMode] = useState<"CASH" | "UPI" | "CARD" | "SPLIT" | "CREDIT">(
-    "CASH",
-  );
+  const [paymentMode, setPaymentMode] = useState<
+    "CASH" | "UPI" | "CARD" | "SPLIT" | "CREDIT"
+  >("CASH");
   const [isInterState, setIsInterState] = useState(false);
   const [customerGstin, setCustomerGstin] = useState("");
 
@@ -150,7 +162,9 @@ export function PosWorkspace() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadCatalog = useCallback(async (q: string) => {
-    const res = await fetch(`/api/pharmacy/catalog?q=${encodeURIComponent(q)}&limit=15`);
+    const res = await fetch(
+      `/api/pharmacy/catalog?q=${encodeURIComponent(q)}&limit=15`,
+    );
     if (res.ok) {
       const data = (await res.json()) as { medicines: PosMedicineItem[] };
       setCatalog(data.medicines);
@@ -158,23 +172,28 @@ export function PosWorkspace() {
     }
   }, []);
 
-  const loadPendingPrescriptions = useCallback(async (showSpinFeedback = false) => {
-    setRefreshingPendingRx(true);
-    try {
-      const [res] = await Promise.all([
-        fetch("/api/pharmacy/pending-prescriptions"),
-        showSpinFeedback
-          ? new Promise((resolve) => setTimeout(resolve, 450))
-          : Promise.resolve(),
-      ]);
-      if (res.ok) {
-        const data = (await res.json()) as { prescriptions: PendingPrescription[] };
-        setPendingRxList(data.prescriptions);
+  const loadPendingPrescriptions = useCallback(
+    async (showSpinFeedback = false) => {
+      setRefreshingPendingRx(true);
+      try {
+        const [res] = await Promise.all([
+          fetch("/api/pharmacy/pending-prescriptions"),
+          showSpinFeedback
+            ? new Promise((resolve) => setTimeout(resolve, 450))
+            : Promise.resolve(),
+        ]);
+        if (res.ok) {
+          const data = (await res.json()) as {
+            prescriptions: PendingPrescription[];
+          };
+          setPendingRxList(data.prescriptions);
+        }
+      } finally {
+        setRefreshingPendingRx(false);
       }
-    } finally {
-      setRefreshingPendingRx(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   const loadRecentInvoices = useCallback(async () => {
     const res = await fetch("/api/pharmacy/invoices?limit=10");
@@ -190,12 +209,13 @@ export function PosWorkspace() {
     void loadRecentInvoices();
     searchInputRef.current?.focus();
 
+    const POLL_INTERVAL_MS = 20 * 60 * 1000; // 20 minutes
     const timer = setInterval(() => {
       void loadPendingPrescriptions();
-    }, 15000);
+    }, POLL_INTERVAL_MS);
+
     return () => clearInterval(timer);
   }, [loadCatalog, loadPendingPrescriptions, loadRecentInvoices]);
-
   useEffect(() => {
     const handle = setTimeout(() => {
       void loadCatalog(searchQuery);
@@ -210,7 +230,9 @@ export function PosWorkspace() {
 
       const fefoBatchId = med.recommendedBatchId;
       if (!fefoBatchId) {
-        const hasExpiredOnly = med.batches.some((b) => b.isExpired && b.availableUnits > 0);
+        const hasExpiredOnly = med.batches.some(
+          (b) => b.isExpired && b.availableUnits > 0,
+        );
         setErrorMessage(
           hasExpiredOnly
             ? `Blocked: ${med.brandName} only has expired batches in stock.`
@@ -229,7 +251,10 @@ export function PosWorkspace() {
         if (existingIndex >= 0) {
           const updated = [...prev];
           const existing = updated[existingIndex]!;
-          const nextQty = Math.min(existing.qtyUnits + requestedQty, fefoBatch.availableUnits);
+          const nextQty = Math.min(
+            existing.qtyUnits + requestedQty,
+            fefoBatch.availableUnits,
+          );
           updated[existingIndex] = { ...existing, qtyUnits: nextQty };
           return updated;
         }
@@ -252,21 +277,30 @@ export function PosWorkspace() {
   const computedCart = useMemo(() => {
     const lines = cart.map((line) => {
       const batch =
-        line.medicine.batches.find((b) => b.id === line.batchId) ?? line.medicine.batches[0];
+        line.medicine.batches.find((b) => b.id === line.batchId) ??
+        line.medicine.batches[0];
       if (!batch) {
         return null;
       }
       const stripMrpPaise = rupeesToPaise(batch.mrpPerStrip);
-      const maxAllowedPaise = (stripMrpPaise / BigInt(line.medicine.unitsPerStrip)) * BigInt(line.qtyUnits);
+      const maxAllowedPaise =
+        (stripMrpPaise / BigInt(line.medicine.unitsPerStrip)) *
+        BigInt(line.qtyUnits);
 
       let discountPaise = 0n;
       try {
-        discountPaise = line.discountRupees.trim() ? rupeesToPaise(line.discountRupees) : 0n;
+        discountPaise = line.discountRupees.trim()
+          ? rupeesToPaise(line.discountRupees)
+          : 0n;
       } catch {
         discountPaise = 0n;
       }
       const clampedDiscountPaise =
-        discountPaise < 0n ? 0n : discountPaise > maxAllowedPaise ? maxAllowedPaise : discountPaise;
+        discountPaise < 0n
+          ? 0n
+          : discountPaise > maxAllowedPaise
+            ? maxAllowedPaise
+            : discountPaise;
 
       const calc = computeLooseUnitLine({
         stripMrpPaise,
@@ -284,8 +318,12 @@ export function PosWorkspace() {
       };
     });
 
-    const validComputed = lines.filter((item): item is NonNullable<typeof item> => item !== null);
-    const totals = calculateInvoiceTotals(validComputed.map((item) => item.calc));
+    const validComputed = lines.filter(
+      (item): item is NonNullable<typeof item> => item !== null,
+    );
+    const totals = calculateInvoiceTotals(
+      validComputed.map((item) => item.calc),
+    );
     return { items: validComputed, totals };
   }, [cart, isInterState]);
 
@@ -303,7 +341,9 @@ export function PosWorkspace() {
   const submitCheckout = useCallback(
     async (scheduleH1Entries?: ScheduleH1CapturedValues[]) => {
       if (computedCart.items.length === 0) {
-        setErrorMessage("Cart is empty. Scan a barcode or search medicine (F2).");
+        setErrorMessage(
+          "Cart is empty. Scan a barcode or search medicine (F2).",
+        );
         return;
       }
 
@@ -358,12 +398,19 @@ export function PosWorkspace() {
         }
 
         setH1ModalOpen(false);
-        setStatusMessage(`Invoice ${data.invoice.invoiceNumber} saved. Opening print view...`);
+        setStatusMessage(
+          `Invoice ${data.invoice.invoiceNumber} saved. Opening print view...`,
+        );
         setCart([]);
         setLinkedRxId(null);
         setLinkedConsultationId(null);
         setLinkedPatientId(null);
-        await Promise.all([loadCatalog(searchQuery), loadPendingPrescriptions(), loadRecentInvoices()]);
+        await Promise.all([
+          loadCatalog(searchQuery),
+          loadPendingPrescriptions(),
+          loadRecentInvoices(),
+        ]);
+        window.dispatchEvent(new CustomEvent("pharmacy-inventory-updated"));
         router.push(`/pharmacy/invoices/${data.invoice.id}/print`);
       } catch {
         setErrorMessage("Network error while saving invoice.");
@@ -395,7 +442,9 @@ export function PosWorkspace() {
 
   const handleSaveAndPrint = useCallback(() => {
     if (computedCart.items.length === 0) {
-      setErrorMessage("Add at least one medicine before checkout (F2 to search).");
+      setErrorMessage(
+        "Add at least one medicine before checkout (F2 to search).",
+      );
       return;
     }
     if (h1Requirements.length > 0) {
@@ -426,7 +475,9 @@ export function PosWorkspace() {
   async function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setHighlightedIdx((prev) => (catalog.length === 0 ? 0 : (prev + 1) % catalog.length));
+      setHighlightedIdx((prev) =>
+        catalog.length === 0 ? 0 : (prev + 1) % catalog.length,
+      );
       return;
     }
     if (e.key === "ArrowUp") {
@@ -443,7 +494,9 @@ export function PosWorkspace() {
 
       // First try exact barcode match for USB barcode scanner
       const exactBarcode = catalog.find(
-        (m) => m.barcode === query || m.skuCode.toLowerCase() === query.toLowerCase(),
+        (m) =>
+          m.barcode === query ||
+          m.skuCode.toLowerCase() === query.toLowerCase(),
       );
       if (exactBarcode) {
         addMedicineToCart(exactBarcode, 1);
@@ -452,9 +505,13 @@ export function PosWorkspace() {
       }
 
       // Check backend exact barcode lookup if not in current slice
-      const barcodeRes = await fetch(`/api/pharmacy/catalog?barcode=${encodeURIComponent(query)}`);
+      const barcodeRes = await fetch(
+        `/api/pharmacy/catalog?barcode=${encodeURIComponent(query)}`,
+      );
       if (barcodeRes.ok) {
-        const barcodeData = (await barcodeRes.json()) as { medicines: PosMedicineItem[] };
+        const barcodeData = (await barcodeRes.json()) as {
+          medicines: PosMedicineItem[];
+        };
         if (barcodeData.medicines[0]) {
           addMedicineToCart(barcodeData.medicines[0], 1);
           setSearchQuery("");
@@ -481,7 +538,9 @@ export function PosWorkspace() {
         missingNames.push(item.medicineName);
         continue;
       }
-      const fefoBatch = med.batches.find((b) => b.id === med.recommendedBatchId);
+      const fefoBatch = med.batches.find(
+        (b) => b.id === med.recommendedBatchId,
+      );
       if (!fefoBatch) {
         missingNames.push(item.medicineName);
         continue;
@@ -490,7 +549,10 @@ export function PosWorkspace() {
         lineKey: `rx-${rx.id}-${med.id}-${fefoBatch.id}`,
         medicine: med,
         batchId: fefoBatch.id,
-        qtyUnits: Math.max(1, Math.min(item.qtyUnits, fefoBatch.availableUnits)),
+        qtyUnits: Math.max(
+          1,
+          Math.min(item.qtyUnits, fefoBatch.availableUnits),
+        ),
         discountRupees: "0",
       });
     }
@@ -525,9 +587,12 @@ export function PosWorkspace() {
       {/* Top Shortcuts Banner */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <div>
-          <h1 className="text-lg font-bold text-slate-900">Pharmacy POS Billing Counter</h1>
+          <h1 className="text-lg font-bold text-slate-900">
+            Pharmacy POS Billing Counter
+          </h1>
           <p className="text-xs text-slate-600">
-            FEFO auto-batch · Pro-rata loose-tablet MRP · Rule 65 &amp; Schedule H1 enforced
+            FEFO auto-batch · Pro-rata loose-tablet MRP · Rule 65 &amp; Schedule
+            H1 enforced
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -596,17 +661,23 @@ export function PosWorkspace() {
                   </p>
                 ) : (
                   catalog.map((med, idx) => {
-                    const fefoBatch = med.batches.find((b) => b.id === med.recommendedBatchId);
+                    const fefoBatch = med.batches.find(
+                      (b) => b.id === med.recommendedBatchId,
+                    );
                     return (
                       <div
                         key={med.id}
                         className={`flex items-center justify-between gap-3 px-3 py-2 text-sm transition-colors ${
-                          idx === highlightedIdx ? "bg-teal-50/70" : "bg-white hover:bg-slate-50"
+                          idx === highlightedIdx
+                            ? "bg-teal-50/70"
+                            : "bg-white hover:bg-slate-50"
                         }`}
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-slate-900">{med.brandName}</span>
+                            <span className="font-semibold text-slate-900">
+                              {med.brandName}
+                            </span>
                             {med.scheduleType === "H1" && (
                               <Badge variant="warning" className="text-[10px]">
                                 H1
@@ -615,6 +686,16 @@ export function PosWorkspace() {
                             {med.scheduleType === "H" && (
                               <Badge variant="outline" className="text-[10px]">
                                 H
+                              </Badge>
+                            )}
+                            {med.stockStatus === "OUT_OF_STOCK" && (
+                              <Badge variant="destructive" className="text-[10px]">
+                                Out of Stock
+                              </Badge>
+                            )}
+                            {med.stockStatus === "LOW_STOCK" && (
+                              <Badge variant="warning" className="text-[10px]">
+                                Low Stock ({med.totalAvailableUnits}u)
                               </Badge>
                             )}
                             <span className="font-mono text-[11px] text-slate-500">
@@ -631,14 +712,18 @@ export function PosWorkspace() {
                           {fefoBatch ? (
                             <div className="text-right text-xs">
                               <div className="font-mono font-semibold text-slate-900">
-                                ₹{fefoBatch.unitMrp}/u (₹{fefoBatch.mrpPerStrip}/strip)
+                                ₹{fefoBatch.unitMrp}/u (₹{fefoBatch.mrpPerStrip}
+                                /strip)
                               </div>
                               <div className="text-slate-500">
-                                FEFO {fefoBatch.batchNumber} · {med.totalAvailableUnits} avail
+                                FEFO {fefoBatch.batchNumber} ·{" "}
+                                {med.totalAvailableUnits} avail
                               </div>
                             </div>
                           ) : (
-                            <span className="text-xs font-semibold text-red-600">Out / Expired</span>
+                            <span className="text-xs font-semibold text-red-600">
+                              Out / Expired
+                            </span>
                           )}
                           <Button
                             type="button"
@@ -664,9 +749,12 @@ export function PosWorkspace() {
             <CardHeader className="pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <CardTitle className="text-base">Billing Cart ({computedCart.items.length} items)</CardTitle>
+                  <CardTitle className="text-base">
+                    Billing Cart ({computedCart.items.length} items)
+                  </CardTitle>
                   <CardDescription>
-                    Adjust integer base units (loose tablets supported with pro-rata MRP cap).
+                    Adjust integer base units (loose tablets supported with
+                    pro-rata MRP cap).
                   </CardDescription>
                 </div>
                 {linkedRxId && (
@@ -677,15 +765,21 @@ export function PosWorkspace() {
             <CardContent>
               {computedCart.items.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-slate-300 py-10 text-center text-sm text-slate-500">
-                  Press <kbd className="rounded border px-1.5 py-0.5 font-mono text-xs">F2</kbd> to
-                  scan a barcode or pull a pending Clinic OPD prescription from the right panel.
+                  Press{" "}
+                  <kbd className="rounded border px-1.5 py-0.5 font-mono text-xs">
+                    F2
+                  </kbd>{" "}
+                  to scan a barcode or pull a pending Clinic OPD prescription
+                  from the right panel.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500">
-                        <th className="py-2 pr-2">Medicine &amp; Batch (FEFO)</th>
+                        <th className="py-2 pr-2">
+                          Medicine &amp; Batch (FEFO)
+                        </th>
                         <th className="py-2 px-2">Qty (Units)</th>
                         <th className="py-2 px-2 text-right">Unit MRP</th>
                         <th className="py-2 px-2 text-right">GST</th>
@@ -702,13 +796,20 @@ export function PosWorkspace() {
                                 {line.medicine.brandName}
                               </span>
                               {line.medicine.scheduleType === "H1" && (
-                                <Badge variant="warning" className="text-[10px]">
+                                <Badge
+                                  variant="warning"
+                                  className="text-[10px]"
+                                >
                                   H1 Mandatory
                                 </Badge>
                               )}
                               {calc.isLoose && (
-                                <Badge variant="secondary" className="text-[10px]">
-                                  Loose ({line.qtyUnits}/{line.medicine.unitsPerStrip})
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[10px]"
+                                >
+                                  Loose ({line.qtyUnits}/
+                                  {line.medicine.unitsPerStrip})
                                 </Badge>
                               )}
                             </div>
@@ -729,7 +830,10 @@ export function PosWorkspace() {
                                             batchId: nextBatchId,
                                             qtyUnits: Math.min(
                                               item.qtyUnits,
-                                              Math.max(1, nextBatch?.availableUnits ?? 1),
+                                              Math.max(
+                                                1,
+                                                nextBatch?.availableUnits ?? 1,
+                                              ),
                                             ),
                                           }
                                         : item,
@@ -739,17 +843,27 @@ export function PosWorkspace() {
                                 className="h-8 rounded border border-slate-300 bg-white px-2 text-xs"
                               >
                                 {line.medicine.batches.map((b) => {
-                                  const isFefo = b.id === line.medicine.recommendedBatchId;
-                                  const disabled = b.isExpired || b.isSample || b.availableUnits <= 0;
-                                  const expLabel = new Date(b.expiryDate).toLocaleDateString("en-IN", {
+                                  const isFefo =
+                                    b.id === line.medicine.recommendedBatchId;
+                                  const disabled =
+                                    b.isExpired ||
+                                    b.isSample ||
+                                    b.availableUnits <= 0;
+                                  const expLabel = new Date(
+                                    b.expiryDate,
+                                  ).toLocaleDateString("en-IN", {
                                     month: "2-digit",
                                     year: "2-digit",
                                   });
                                   return (
-                                    <option key={b.id} value={b.id} disabled={disabled}>
+                                    <option
+                                      key={b.id}
+                                      value={b.id}
+                                      disabled={disabled}
+                                    >
                                       {isFefo ? "[FEFO] " : ""}
-                                      {b.batchNumber} · Exp {expLabel} · {b.availableUnits}u · ₹
-                                      {b.mrpPerStrip}
+                                      {b.batchNumber} · Exp {expLabel} ·{" "}
+                                      {b.availableUnits}u · ₹{b.mrpPerStrip}
                                       {b.isExpired ? " [EXPIRED BLOCKED]" : ""}
                                       {b.isSample ? " [SAMPLE]" : ""}
                                     </option>
@@ -799,7 +913,8 @@ export function PosWorkspace() {
                                             ...item,
                                             qtyUnits: Math.min(
                                               batch.availableUnits,
-                                              item.qtyUnits + line.medicine.unitsPerStrip,
+                                              item.qtyUnits +
+                                                line.medicine.unitsPerStrip,
                                             ),
                                           }
                                         : item,
@@ -813,6 +928,13 @@ export function PosWorkspace() {
                             <span className="mt-1 block text-[11px] text-slate-500">
                               Avail: {batch.availableUnits}
                             </span>
+                            {line.medicine.reorderLevelUnits !== undefined &&
+                              line.medicine.totalAvailableUnits - line.qtyUnits <=
+                                line.medicine.reorderLevelUnits && (
+                                <span className="block text-[10px] font-semibold text-amber-700">
+                                  Low stock after sale
+                                </span>
+                              )}
                           </td>
                           <td className="py-3 px-2 text-right font-mono text-xs">
                             ₹{paiseToRupees(calc.unitMrpPaise)}
@@ -833,7 +955,11 @@ export function PosWorkspace() {
                               type="button"
                               aria-label={`Remove ${line.medicine.brandName}`}
                               onClick={() =>
-                                setCart((prev) => prev.filter((item) => item.lineKey !== line.lineKey))
+                                setCart((prev) =>
+                                  prev.filter(
+                                    (item) => item.lineKey !== line.lineKey,
+                                  ),
+                                )
                               }
                               className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                             >
@@ -852,11 +978,15 @@ export function PosWorkspace() {
           {/* Recent POS Invoices */}
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Recent Rule 65 Pharmacy Invoices</CardTitle>
+              <CardTitle className="text-base">
+                Recent Rule 65 Pharmacy Invoices
+              </CardTitle>
             </CardHeader>
             <CardContent>
               {recentInvoices.length === 0 ? (
-                <p className="text-xs text-slate-500">No invoices billed yet.</p>
+                <p className="text-xs text-slate-500">
+                  No invoices billed yet.
+                </p>
               ) : (
                 <div className="divide-y divide-slate-100">
                   {recentInvoices.map((inv) => (
@@ -869,7 +999,8 @@ export function PosWorkspace() {
                           {inv.invoiceNumber}
                         </span>
                         <span className="ml-2 text-xs text-slate-600">
-                          {inv.snapshotPatientName ?? "Walk-In"} · {inv.paymentMode}
+                          {inv.snapshotPatientName ?? "Walk-In"} ·{" "}
+                          {inv.paymentMode}
                         </span>
                         {inv._count.scheduleH1Records > 0 && (
                           <Badge variant="warning" className="ml-2 text-[10px]">
@@ -878,7 +1009,9 @@ export function PosWorkspace() {
                         )}
                       </div>
                       <div className="flex items-center gap-3">
-                        <span className="font-mono font-semibold">₹{inv.grandTotal}</span>
+                        <span className="font-mono font-semibold">
+                          ₹{inv.grandTotal}
+                        </span>
                         <Link
                           href={`/pharmacy/invoices/${inv.id}/print`}
                           className="inline-flex h-7 items-center gap-1 rounded border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -957,7 +1090,9 @@ export function PosWorkspace() {
                             ({rx.patient.uhid})
                           </span>
                         </p>
-                        <p className="text-xs text-slate-600">{rx.doctor.fullName}</p>
+                        <p className="text-xs text-slate-600">
+                          {rx.doctor.fullName}
+                        </p>
                       </div>
                       <Button
                         type="button"
@@ -974,7 +1109,10 @@ export function PosWorkspace() {
                     )}
                     <ul className="space-y-0.5 text-xs text-slate-700">
                       {rx.items.map((item, idx) => (
-                        <li key={`${rx.id}-${idx}`} className="flex justify-between">
+                        <li
+                          key={`${rx.id}-${idx}`}
+                          className="flex justify-between"
+                        >
                           <span className="truncate">{item.medicineName}</span>
                           <span className="font-mono">{item.qtyUnits}u</span>
                         </li>
@@ -989,11 +1127,15 @@ export function PosWorkspace() {
           {/* Checkout & GST Summary */}
           <Card data-tour="pos-checkout">
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Checkout &amp; Rule 65 Summary</CardTitle>
+              <CardTitle className="text-base">
+                Checkout &amp; Rule 65 Summary
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="pos-customer-name">Patient / Customer Name</Label>
+                <Label htmlFor="pos-customer-name">
+                  Patient / Customer Name
+                </Label>
                 <Input
                   id="pos-customer-name"
                   value={customerName}
@@ -1009,7 +1151,12 @@ export function PosWorkspace() {
                     value={paymentMode}
                     onChange={(e) =>
                       setPaymentMode(
-                        e.target.value as "CASH" | "UPI" | "CARD" | "SPLIT" | "CREDIT",
+                        e.target.value as
+                          | "CASH"
+                          | "UPI"
+                          | "CARD"
+                          | "SPLIT"
+                          | "CREDIT",
                       )
                     }
                     className="h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm"
@@ -1022,7 +1169,9 @@ export function PosWorkspace() {
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="pos-customer-gstin">Customer GSTIN (B2B)</Label>
+                  <Label htmlFor="pos-customer-gstin">
+                    Customer GSTIN (B2B)
+                  </Label>
                   <Input
                     id="pos-customer-gstin"
                     value={customerGstin}
@@ -1039,45 +1188,59 @@ export function PosWorkspace() {
                   checked={isInterState}
                   onChange={(e) => setIsInterState(e.target.checked)}
                 />
-                <span>Inter-State Supply (Bill IGST instead of CGST + SGST)</span>
+                <span>
+                  Inter-State Supply (Bill IGST instead of CGST + SGST)
+                </span>
               </label>
 
               <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
                 <div className="flex justify-between text-slate-600">
                   <span>Taxable Value</span>
-                  <span className="font-mono">₹{paiseToRupees(computedCart.totals.taxablePaise)}</span>
+                  <span className="font-mono">
+                    ₹{paiseToRupees(computedCart.totals.taxablePaise)}
+                  </span>
                 </div>
                 {isInterState ? (
                   <div className="flex justify-between text-slate-600">
                     <span>IGST</span>
-                    <span className="font-mono">₹{paiseToRupees(computedCart.totals.igstPaise)}</span>
+                    <span className="font-mono">
+                      ₹{paiseToRupees(computedCart.totals.igstPaise)}
+                    </span>
                   </div>
                 ) : (
                   <>
                     <div className="flex justify-between text-slate-600">
                       <span>CGST</span>
-                      <span className="font-mono">₹{paiseToRupees(computedCart.totals.cgstPaise)}</span>
+                      <span className="font-mono">
+                        ₹{paiseToRupees(computedCart.totals.cgstPaise)}
+                      </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>SGST</span>
-                      <span className="font-mono">₹{paiseToRupees(computedCart.totals.sgstPaise)}</span>
+                      <span className="font-mono">
+                        ₹{paiseToRupees(computedCart.totals.sgstPaise)}
+                      </span>
                     </div>
                   </>
                 )}
                 <div className="flex justify-between text-xs text-slate-500">
                   <span>Round Off</span>
-                  <span className="font-mono">₹{paiseToRupees(computedCart.totals.roundOffPaise)}</span>
+                  <span className="font-mono">
+                    ₹{paiseToRupees(computedCart.totals.roundOffPaise)}
+                  </span>
                 </div>
                 <div className="flex justify-between border-t border-slate-300 pt-2 text-base font-bold text-slate-900">
                   <span>Grand Total</span>
-                  <span className="font-mono">₹{paiseToRupees(computedCart.totals.grandTotalPaise)}</span>
+                  <span className="font-mono">
+                    ₹{paiseToRupees(computedCart.totals.grandTotalPaise)}
+                  </span>
                 </div>
               </div>
 
               {h1Requirements.length > 0 && (
                 <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
-                  Schedule H1 check active: modal will verify patient &amp; prescriber details before
-                  checkout.
+                  Schedule H1 check active: modal will verify patient &amp;
+                  prescriber details before checkout.
                 </div>
               )}
 
@@ -1089,7 +1252,9 @@ export function PosWorkspace() {
                 onClick={handleSaveAndPrint}
               >
                 <Printer className="h-4 w-4" />
-                <span>{submitting ? "Finalizing..." : "Save & Print Invoice (F10)"}</span>
+                <span>
+                  {submitting ? "Finalizing..." : "Save & Print Invoice (F10)"}
+                </span>
               </Button>
             </CardContent>
           </Card>

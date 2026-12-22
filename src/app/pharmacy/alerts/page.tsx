@@ -1,0 +1,42 @@
+import { redirect } from "next/navigation";
+import { hasPermission } from "@/lib/auth/rbac";
+import { getVerifiedServerSession } from "@/lib/auth/server-session";
+import { ClinicNav } from "@/components/clinic/clinic-nav";
+import { AlertsWorkspace } from "@/components/pharmacy/alerts-workspace";
+
+export default async function PharmacyAlertsPage() {
+  const session = await getVerifiedServerSession();
+  if (!session) {
+    redirect("/login");
+  }
+
+  const canViewAlerts =
+    hasPermission(session.role, "pos:bill") ||
+    hasPermission(session.role, "inventory:grn") ||
+    hasPermission(session.role, "inventory:adjust") ||
+    hasPermission(session.role, "reports:gst");
+
+  if (!canViewAlerts) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <ClinicNav fullName={session.fullName} role={session.role} />
+        <main className="mx-auto max-w-xl px-6 py-16">
+          <div className="rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm">
+            <h1 className="text-lg font-semibold text-red-700">Access Restricted (403)</h1>
+            <p className="mt-2 text-sm text-slate-600">
+              Role <span className="font-mono font-semibold">{session.role}</span> does not have
+              inventory alert access.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <ClinicNav fullName={session.fullName} role={session.role} />
+      <AlertsWorkspace />
+    </div>
+  );
+}

@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { AlertTriangle, PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { paiseToRupees, rupeesToPaise, type GstRatePercent } from "@/lib/domain/billing-math";
 import { buildGrnInvoiceCalculation } from "@/lib/pharmacy/grn-domain";
+import type { LowStockAlertItem } from "@/lib/pharmacy/inventory-alerts";
 import { DistributorModal, type DistributorRecord } from "./distributor-modal";
 import type { PosMedicineItem } from "./pos-workspace";
 
@@ -64,15 +66,18 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
 
   const [canViewPurchaseRates, setCanViewPurchaseRates] = useState(false);
   const [recentGrns, setRecentGrns] = useState<GrnHistoryItem[]>([]);
+  const [lowStockAlerts, setLowStockAlerts] = useState<LowStockAlertItem[]>([]);
+  const restockHandledRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    const [distRes, catRes, grnRes] = await Promise.all([
+    const [distRes, catRes, grnRes, alertRes] = await Promise.all([
       fetch(`/api/pharmacy/distributors?includeInactive=${includeInactiveDistributors ? "true" : "false"}`),
       fetch(`/api/pharmacy/catalog?q=${encodeURIComponent(medQuery)}&limit=15`),
       fetch("/api/pharmacy/grn"),
+      fetch("/api/pharmacy/alerts"),
     ]);
 
     if (distRes.ok) {
@@ -96,20 +101,25 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
       setCanViewPurchaseRates(grnData.canViewPurchaseRates);
       setRecentGrns(grnData.grns);
     }
-  }, [distributorId, medQuery, tenantStateCode]);
+    if (alertRes.ok) {
+      const alertData = (await alertRes.json()) as { lowStockItems?: LowStockAlertItem[] };
+      setLowStockAlerts(alertData.lowStockItems ?? []);
+    }
+  }, [distributorId, includeInactiveDistributors, medQuery, tenantStateCode]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
-  function addMedicineLine(med: PosMedicineItem) {
+  const addMedicineLine = useCallback((med: PosMedicineItem, overrideStrips?: number) => {
     setErrorMessage(null);
     const defaultExpiry = new Date();
     defaultExpiry.setUTCMonth(defaultExpiry.getUTCMonth() + 18);
     const firstBatch = med.batches[0];
     const defaultMrp = firstBatch?.mrpPerStrip ?? "100.00";
-    const defaultPaidUnits = med.unitsPerStrip * 10; // default 10 strips
-    const defaultFreeUnits = med.unitsPerStrip; // default +1 free strip (10+1 scheme)
+    const strips = overrideStrips && overrideStrips > 0 ? Math.floor(overrideStrips) : 10;
+    const defaultPaidUnits = med.unitsPerStrip * strips;
+    const defaultFreeUnits = overrideStrips ? 0 : med.unitsPerStrip; // default 10+1 scheme on manual add
 
     setLines((prev) => [
       ...prev,
@@ -127,7 +137,29 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
         rackLocation: firstBatch?.rackLocation ?? "A1",
       },
     ]);
-  }
+  }, []);
+
+  // Auto-stage medicine when navigated via /pharmacy/grn?restock=<id>&strips=<n>
+  useEffect(() => {
+    if (restockHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const restockId = params.get("restock");
+    if (!restockId) return;
+    restockHandledRef.current = true;
+    const stripsParam = Number(params.get("strips") ?? "0");
+    const overrideStrips = Number.isFinite(stripsParam) && stripsParam > 0 ? stripsParam : undefined;
+
+    void (async () => {
+      const res = await fetch("/api/pharmacy/catalog?limit=60");
+      if (!res.ok) return;
+      const data = (await res.json()) as { medicines: PosMedicineItem[] };
+      const target = data.medicines.find((m) => m.id === restockId);
+      if (target) {
+        addMedicineLine(target, overrideStrips);
+        setStatusMessage(`Staged ${target.brandName} for low-stock replenishment.`);
+      }
+    })();
+  }, [addMedicineLine]);
 
   const liveCalculation = useMemo(() => {
     if (lines.length === 0) return null;
@@ -211,6 +243,7 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
       setNotes("");
       setLines([]);
       await loadData();
+      window.dispatchEvent(new CustomEvent("pharmacy-inventory-updated"));
     } catch {
       setErrorMessage("Network error while saving GRN.");
     } finally {
@@ -262,7 +295,19 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
                     className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
                   >
                     <div className="min-w-0">
-                      <p className="truncate font-semibold text-slate-900">{med.brandName}</p>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <p className="truncate font-semibold text-slate-900">{med.brandName}</p>
+                        {med.stockStatus === "OUT_OF_STOCK" && (
+                          <Badge variant="destructive" className="text-[10px]">
+                            0u
+                          </Badge>
+                        )}
+                        {med.stockStatus === "LOW_STOCK" && (
+                          <Badge variant="warning" className="text-[10px]">
+                            Low ({med.totalAvailableUnits}u)
+                          </Badge>
+                        )}
+                      </div>
                       <p className="truncate text-slate-500">
                         {med.unitsPerStrip}/strip · GST {med.gstRate}% · {med.skuCode}
                       </p>
@@ -281,6 +326,67 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
               </div>
             </CardContent>
           </Card>
+
+          {lowStockAlerts.length > 0 && (
+            <Card className="border-amber-200 bg-amber-50/40">
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-1.5 text-sm text-amber-900">
+                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                    <span>Low-Stock Alerts ({lowStockAlerts.length})</span>
+                  </CardTitle>
+                  <Link
+                    href="/pharmacy/alerts"
+                    className="text-xs font-medium text-teal-800 hover:underline"
+                  >
+                    View all
+                  </Link>
+                </div>
+                <CardDescription className="text-xs">
+                  Sellable stock is at or below reorder threshold.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {lowStockAlerts.slice(0, 6).map((item) => {
+                  const matchedMed = catalog.find((c) => c.id === item.medicineId);
+                  return (
+                    <div
+                      key={item.medicineId}
+                      className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-white px-2.5 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-slate-900">{item.brandName}</p>
+                        <p className="text-[11px] text-slate-600">
+                          {item.sellableUnits} / {item.reorderLevelUnits} u · Need{" "}
+                          {item.suggestedRestockStrips} strips
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          if (matchedMed) {
+                            addMedicineLine(matchedMed, item.suggestedRestockStrips);
+                            return;
+                          }
+                          const res = await fetch("/api/pharmacy/catalog?limit=60");
+                          if (res.ok) {
+                            const data = (await res.json()) as { medicines: PosMedicineItem[] };
+                            const found = data.medicines.find((m) => m.id === item.medicineId);
+                            if (found) addMedicineLine(found, item.suggestedRestockStrips);
+                          }
+                        }}
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>Restock</span>
+                      </Button>
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         {/* Right: GRN Header + Line Items */}
@@ -425,15 +531,16 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
                               </span>
                             </p>
                             {calcLine && (
-                              <p className="text-xs text-teal-800">
-                                Total Intake: <strong>{calcLine.totalReceivedUnits}</strong> units ·
-                                Landed Cost:{" "}
-                                <strong>₹{paiseToRupees(calcLine.landedUnitCostPaise)}/unit</strong>{" "}
-                                ·{" "}
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-teal-800">
+                                <span>
+                                  Total Intake: <strong>{calcLine.totalReceivedUnits}</strong> units ·
+                                  Landed Cost:{" "}
+                                  <strong>₹{paiseToRupees(calcLine.landedUnitCostPaise)}/unit</strong>
+                                </span>
                                 <Badge variant={calcLine.eligibleForItc ? "secondary" : "warning"}>
                                   {calcLine.eligibleForItc ? "GSTR-2B ITC" : "Sample (No ITC)"}
                                 </Badge>
-                              </p>
+                              </div>
                             )}
                           </div>
                           <button

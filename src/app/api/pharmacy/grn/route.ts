@@ -8,7 +8,11 @@ import {
   rupeesToPaise,
   type GstRatePercent,
 } from "@/lib/domain/billing-math";
-import { formatSequentialDocNumber, getIndianFiscalYear } from "@/lib/domain/invoice-number";
+import {
+  formatSequentialDocNumber,
+  getIndianFiscalYear,
+  getNextSequenceNumber,
+} from "@/lib/domain/invoice-number";
 import { buildGrnInvoiceCalculation } from "@/lib/pharmacy/grn-domain";
 import { createGrnRequestSchema } from "@/lib/validation/pharmacy";
 
@@ -161,10 +165,16 @@ export const POST = withPermission(
       });
 
       const fiscalYear = getIndianFiscalYear(new Date(`${input.invoiceDate}T00:00:00.000Z`));
-      const existingGrnCount = await tx.purchaseInvoice.count({
-        where: tenantScope({}),
-      });
-      const grnNumber = formatSequentialDocNumber("GRN", fiscalYear, existingGrnCount + 1);
+      const [existingGrnCount, latestGrn] = await Promise.all([
+        tx.purchaseInvoice.count({ where: tenantScope({}) }),
+        tx.purchaseInvoice.findFirst({
+          where: tenantScope({ grnNumber: { startsWith: `GRN/${fiscalYear}/` } }),
+          orderBy: { grnNumber: "desc" },
+          select: { grnNumber: true },
+        }),
+      ]);
+      const nextGrnSeq = getNextSequenceNumber([latestGrn?.grnNumber], existingGrnCount);
+      const grnNumber = formatSequentialDocNumber("GRN", fiscalYear, nextGrnSeq);
 
       // Upsert inventory batches first and capture their IDs
       const resolvedBatchIds: string[] = [];

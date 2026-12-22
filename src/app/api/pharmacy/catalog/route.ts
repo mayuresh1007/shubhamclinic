@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { withAnyPermission } from "@/lib/auth/api-guard";
 import { isBatchExpired, selectFefoBatch } from "@/lib/domain/fefo";
+import { computeSellableUnits, getMedicineStockStatus } from "@/lib/pharmacy/inventory-alerts";
 
 export const GET = withAnyPermission(
   ["pos:bill", "inventory:grn", "inventory:adjust"],
@@ -71,12 +72,8 @@ export const GET = withAnyPermission(
     const today = new Date();
     const serialized = medicines.map((med) => {
       const fefoBatch = selectFefoBatch(med.batches, today);
-      const totalAvailableUnits = med.batches.reduce((sum, batch) => {
-        if (!batch.isSample && !isBatchExpired(batch.expiryDate, today)) {
-          return sum + batch.availableUnits;
-        }
-        return sum;
-      }, 0);
+      const totalAvailableUnits = computeSellableUnits(med.batches, today);
+      const stockStatus = getMedicineStockStatus(totalAvailableUnits, med.reorderLevelUnits);
 
       return {
         id: med.id,
@@ -93,6 +90,7 @@ export const GET = withAnyPermission(
         packLabel: med.packLabel,
         unitsPerStrip: med.unitsPerStrip,
         reorderLevelUnits: med.reorderLevelUnits,
+        stockStatus,
         recommendedBatchId: fefoBatch?.id ?? null,
         totalAvailableUnits,
         batches: med.batches.map((b) => ({

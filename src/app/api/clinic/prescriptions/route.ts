@@ -2,7 +2,11 @@ import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { DomainError, withPermission } from "@/lib/auth/api-guard";
-import { formatSequentialDocNumber, getIndianFiscalYear } from "@/lib/domain/invoice-number";
+import {
+  formatSequentialDocNumber,
+  getIndianFiscalYear,
+  getNextSequenceNumber,
+} from "@/lib/domain/invoice-number";
 import { savePrescriptionSchema } from "@/lib/validation/clinic";
 
 export const POST = withPermission(
@@ -46,12 +50,17 @@ export const POST = withPermission(
         return updated;
       }
 
-      const rxCount = await tx.prescription.count({ where: tenantScope({}) });
-      const prescriptionNumber = formatSequentialDocNumber(
-        "RX",
-        getIndianFiscalYear(),
-        rxCount + 1,
-      );
+      const currentFy = getIndianFiscalYear();
+      const [rxCount, latestRx] = await Promise.all([
+        tx.prescription.count({ where: tenantScope({}) }),
+        tx.prescription.findFirst({
+          where: tenantScope({ prescriptionNumber: { startsWith: `RX/${currentFy}/` } }),
+          orderBy: { prescriptionNumber: "desc" },
+          select: { prescriptionNumber: true },
+        }),
+      ]);
+      const nextRxSeq = getNextSequenceNumber([latestRx?.prescriptionNumber], rxCount);
+      const prescriptionNumber = formatSequentialDocNumber("RX", currentFy, nextRxSeq);
 
       const created = await tx.prescription.create({
         data: {

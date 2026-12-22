@@ -28,8 +28,9 @@ Auto rack & FEFO stock top-up   Review append-only audit_logs (API)
 | **Login & Onboarding** | `/login` | HMAC-SHA256 HTTP-only cookie sessions (`cm_session`), database-backed revocation via `tokenVersion`, and automatic role-specific **Guided Tour** (`src/components/onboarding/guided-tour.tsx`). |
 | **Clinic OPD & Family Profiles** | `/clinic`, `/clinic/receipts/[id]` | 10-digit mobile family lookup (multiple members under one phone), sequential `UHID`, mandatory DPDP consent (`DPDP-v1`), walk-in/appointment token queue (`WAITING` -> `IN_CONSULTATION` -> `COMPLETED`), GST-exempt **Entry 74** consultation billing (`CASH`, `UPI`, `SPLIT`, `CREDIT`), and A4/A5 printable receipts (`OPD/YY-YY/xxxxx`, `SAC 999312`). |
 | **Smart e-Rx Builder & Handoff** | `/clinic/erx/[consultationId]`, `/clinic/erx/[consultationId]/print` | Allergy (red) & chronic-condition (amber) alert banners, vitals entry (BP, pulse, temp, SpO2, weight), 4 one-click diagnosis templates, trilingual instructions (**English / Marathi / Hindi**), A4/A5 letterhead print view, and one-click **Send to Pharmacy** (`DRAFT` -> `PENDING` -> `DISPENSED`). |
-| **Keyboard-First Pharmacy POS** | `/pharmacy`, `/pharmacy/invoices/[id]/print` | Shortcuts (`F2` search/barcode, `ArrowUp`/`ArrowDown` navigate, `Enter` add, `F10` save & print), USB barcode scanner support, live **Pending Clinic e-Rx** pull (polls every 15s), **FEFO** auto-batch selection, hard block on expired stock, doctor-sample exclusion, loose-tablet pro-rata MRP floor cap, automatic **Schedule H1 capture modal**, and **Rule 65** printable **80mm Thermal** + **A5 GST Tax Invoice** (GSTIN, DL Forms `20`/`20B`/`21`/`21B`, HSN, batch, expiry, CGST/SGST or IGST, round-off). |
-| **Purchase GRN & Free Schemes** | `/pharmacy/grn` | Receives distributor invoices with integer **paid + free scheme units** (e.g., `10+1`), auto-detects intra-state (`CGST+SGST`) vs inter-state (`IGST`), separates **doctor samples** (`isSample`, Rs. 0 cost, excluded from GSTR-2B ITC), assigns rack locations, and computes landed unit cost internally. |
+| **Keyboard-First Pharmacy POS** | `/pharmacy`, `/pharmacy/invoices/[id]/print` | Shortcuts (`F2` search/barcode, `ArrowUp`/`ArrowDown` navigate, `Enter` add, `F10` save & print), USB barcode scanner support, live **Pending Clinic e-Rx** pull (polls every 20 minutes + spinning manual refresh), **FEFO** auto-batch selection, hard block on expired stock, doctor-sample exclusion, low-stock badges, loose-tablet pro-rata MRP floor cap, automatic **Schedule H1 capture modal**, and **Rule 65** printable **80mm Thermal** + **A5 GST Tax Invoice** (GSTIN, DL Forms `20`/`20B`/`21`/`21B`, HSN, batch, expiry, CGST/SGST or IGST, round-off). |
+| **Purchase GRN & Distributors** | `/pharmacy/grn` | Receives distributor invoices with integer **paid + free scheme units** (e.g., `10+1`), auto-detects intra-state (`CGST+SGST`) vs inter-state (`IGST`), separates **doctor samples** (`isSample`, Rs. 0 cost, excluded from GSTR-2B ITC), provides in-app **+ Add Distributor / Edit** modal, assigns rack locations, and computes landed unit cost internally. |
+| **Low-Stock & Expiry Alerts** | `/pharmacy/alerts` | Evaluates sellable non-expired non-sample stock against `reorderLevelUnits`, flags expired quarantine & near-expiry batches (`30`–`180` day windows), displays live navbar notification badges, and offers 1-click **Restock in GRN**. |
 | **Schedule H1 Register** | `/pharmacy/h1-register` | Append-only chronological statutory register linking directly to each finalized Rule 65 invoice. |
 
 ---
@@ -63,7 +64,7 @@ Default demo password in [prisma/seed.ts](../prisma/seed.ts): `ChangeMe@2026!` (
 - Issue token and print A4/A5 **Entry 74** receipt (`/clinic/receipts/[id]`).
 - *Restricted:* Cannot access e-Rx Builder, H1 Register, Pharmacy POS, or Purchase GRN.
 
-### 2. `DOCTOR` (`doctor@aarogyacare.example`, plus seeded `shubham@aarogyacare.example` -> `/clinic`)
+### 2. `DOCTOR` (`shubham@shivalay.in`, password: `shivalay@123` -> `/clinic`)
 - Filter today's OPD token queue, click **Start Consult**, then open **e-Rx Builder**.
 - Review red allergy and amber chronic-condition alerts; enter patient vitals.
 - Apply one of the 4 quick diagnosis templates or enter custom diagnosis, notes, and follow-up date.
@@ -94,7 +95,7 @@ Default demo password in [prisma/seed.ts](../prisma/seed.ts): `ChangeMe@2026!` (
 - Reconcile GST splits (`CGST`/`SGST`/`IGST`), round-offs, GRN ITC exclusions, and audit logs via API endpoints (`/api/pharmacy/invoices`, `/api/pharmacy/grn`).
 - *Restricted:* Cannot register patients, author e-Rx, create POS sales, post GRNs, or modify/delete finalized records.
 
-### 6. `OWNER` (`owner@aarogyacare.example` -> `/clinic`)
+### 6. `OWNER` (`mayuresh@shivalay.in`, password: `shivalay@123`, default on `/login` -> `/clinic`)
 - Full access across all screens and all 14 RBAC permissions (Clinic OPD, e-Rx, Pharmacy POS, Purchase GRN, H1 Register).
 - **Exclusive access** to wholesale purchase rates, landed unit costs (`10+1` scheme savings), taxable values, GST totals, and GRN grand totals (`purchase_rates:read`).
 

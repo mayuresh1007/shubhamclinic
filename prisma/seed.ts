@@ -1,4 +1,5 @@
-import { Prisma, PrismaClient, type UserRole } from "@prisma/client";
+import { Prisma, type UserRole } from "@prisma/client";
+import { prisma } from "../src/lib/db";
 import { hashPassword } from "../src/lib/auth/password";
 import {
   calculateGrnScheme,
@@ -10,8 +11,6 @@ import {
 } from "../src/lib/domain/billing-math";
 import { formatSequentialDocNumber } from "../src/lib/domain/invoice-number";
 import { DEMO_TENANT_SEED, SEED_MEDICINES } from "./seed-data/medicines";
-
-const prisma = new PrismaClient();
 
 function addMonthsUtc(base: Date, months: number): Date {
   return new Date(
@@ -71,12 +70,13 @@ async function main() {
     },
   });
 
-  // 2. 6 RBAC Users (one per role)
+  // 2. RBAC Users (including default Owner Mayuresh & Doctor Dr. Shubham)
   const userSpecs: Array<{
     email: string;
     fullName: string;
     role: UserRole;
     phone: string;
+    password?: string;
     doctorQualification?: string;
     medicalCouncilRegNo?: string;
   }> = [
@@ -87,6 +87,20 @@ async function main() {
       phone: "9820010001",
     },
     {
+      email: "mayuresh@shivalay.in",
+      fullName: "Mayuresh",
+      role: "OWNER",
+      phone: "8999517710",
+      password: "shivalay@123",
+    },
+    {
+      email: "mayuresh@shivalay.in",
+      fullName: "Mayuresh",
+      role: "OWNER",
+      phone: "9820010007",
+      password: "shivalay@123",
+    },
+    {
       email: "doctor@aarogyacare.example",
       fullName: "Dr. Ananya Deshmukh",
       role: "DOCTOR",
@@ -95,12 +109,13 @@ async function main() {
       medicalCouncilRegNo: "MMC-2016-045812",
     },
     {
-      email: "shubham@aarogyacare.in",
+      email: "shubham@shivalay.in",
       fullName: "Dr. Shubham",
       role: "DOCTOR",
       phone: "8867420516",
+      password: "shivalay@123",
       doctorQualification: "BAMS",
-      medicalCouncilRegNo: "999999999",
+      medicalCouncilRegNo: "8855420665",
     },
     {
       email: "reception@aarogyacare.example",
@@ -139,12 +154,16 @@ async function main() {
   >;
 
   for (const spec of userSpecs) {
+    const specPasswordHash = spec.password
+      ? hashPassword(spec.password)
+      : passwordHash;
     const user = await prisma.user.upsert({
       where: { tenantId_email: { tenantId: tenant.id, email: spec.email } },
       update: {
         fullName: spec.fullName,
         role: spec.role,
         phone: spec.phone,
+        ...(spec.password ? { passwordHash: specPasswordHash } : {}),
         doctorQualification: spec.doctorQualification ?? null,
         medicalCouncilRegNo: spec.medicalCouncilRegNo ?? null,
         isActive: true,
@@ -152,7 +171,7 @@ async function main() {
       create: {
         tenantId: tenant.id,
         email: spec.email,
-        passwordHash,
+        passwordHash: specPasswordHash,
         fullName: spec.fullName,
         role: spec.role,
         phone: spec.phone,
