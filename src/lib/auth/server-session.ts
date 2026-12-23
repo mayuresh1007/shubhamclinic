@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import type { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -15,8 +16,10 @@ export interface VerifiedServerSession extends SessionPayload {
  * Loads and validates the caller's session against the database:
  * - Verifies HMAC-SHA256 cookie signature & expiration
  * - Confirms the user exists within `payload.tenantId`, is active, and `tokenVersion` matches
+ * - Memoized per React server request via `cache()`
  */
-export async function getVerifiedServerSession(): Promise<VerifiedServerSession | null> {
+export const getVerifiedServerSession = cache(
+  async (): Promise<VerifiedServerSession | null> => {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!token) {
@@ -67,4 +70,4 @@ export async function getVerifiedServerSession(): Promise<VerifiedServerSession 
     iat: payload.iat,
     exp: payload.exp,
   };
-}
+});

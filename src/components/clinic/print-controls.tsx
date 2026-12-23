@@ -46,7 +46,7 @@ export function PrintControls({
           </Button>
         </div>
         <div className="flex items-center gap-2">
-          {actions}
+          {actions ? <div className="contents">{actions}</div> : null}
           <Button type="button" size="sm" onClick={() => window.print()}>
             <Printer className="h-4 w-4" />
             <span>Print ({paperSize})</span>

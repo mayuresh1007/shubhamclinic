@@ -89,7 +89,7 @@ npm run db:seed
 ```
 
 The seed script creates:
-- 1 demo tenant (**Aarogya Care Clinic & Medicals** with Store GSTIN & DL Forms `20`/`20B`/`21`/`21B`)
+- 1 demo tenant (**Bramhanath Care Clinic & Medicals** with Store GSTIN & DL Forms `20`/`20B`/`21`/`21B`)
 - 6 RBAC staff accounts (1 per role)
 - 2 distributors (intra-state Maharashtra & inter-state Gujarat)
 - 50 realistic Indian medicines (OTC, Schedule H, Schedule H1; `0%`/`5%`/`12%`/`18%` GST; FEFO, expired, and doctor-sample batches)
@@ -146,5 +146,6 @@ npm run build       # Next.js production build
 
 - **[End-to-End Overview & Clinic Setup Guide](docs/SETUP_AND_OVERVIEW.md)**
 - **[User Manual (Role-by-Role Workflows)](docs/USER_GUIDE.md)**
+- **[Role Playbooks & Use-Case Gap Monitor](docs/ROLE_USE_CASES.md)**
 - **[Technical Architecture & API Reference](docs/TECHNICAL_ARCHITECTURE.md)**
 - **[Project Engineering Rules](AGENTS.md)**

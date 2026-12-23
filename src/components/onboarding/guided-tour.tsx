@@ -223,7 +223,7 @@ export function GuidedTour({
 }) {
   const section = getSectionKey(pathname);
   const steps = useMemo(() => getTourSteps(section, role), [section, role]);
-  const storageKey = `aarogya_tour_seen_v1:${role}:${section}`;
+  const storageKey = `bramhanath_tour_seen_v1:${role}:${section}`;
 
   const [isOpen, setIsOpen] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);

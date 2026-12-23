@@ -68,7 +68,7 @@ export default function LoginPage() {
         <CardHeader>
           <div className="mb-2 flex items-center gap-2 text-teal-700">
             <Stethoscope className="h-5 w-5" />
-            <span className="text-sm font-semibold">Aarogya Care Clinic &amp; Medicals</span>
+            <span className="text-sm font-semibold">Bramhanath Care Clinic &amp; Medicals</span>
           </div>
           <CardTitle>Staff Sign In</CardTitle>
           <CardDescription>

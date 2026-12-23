@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { scopeToTenant } from "@/lib/auth/rbac";
 import { getVerifiedServerSession } from "@/lib/auth/server-session";
 import { PrintControls } from "@/components/clinic/print-controls";
+import { getClinicDisplayName } from "@/lib/domain/tenant-display";
 
 export default async function OpdReceiptPrintPage({
   params,
@@ -32,6 +33,7 @@ export default async function OpdReceiptPrintPage({
     <PrintControls
       actions={
         <Link
+          key="back-opd"
           href="/clinic"
           className="inline-flex h-8 items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
         >
@@ -43,7 +45,7 @@ export default async function OpdReceiptPrintPage({
         <header className="border-b border-slate-300 pb-4">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h1 className="text-xl font-bold">{consultation.tenant.name}</h1>
+              <h1 className="text-xl font-bold">{getClinicDisplayName(consultation.tenant.name)}</h1>
               <p className="text-xs text-slate-600">{consultation.tenant.legalName}</p>
               <p className="mt-1 text-xs text-slate-600">
                 {consultation.tenant.address}, {consultation.tenant.city} -{" "}

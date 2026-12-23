@@ -10,6 +10,7 @@ import {
   rupeesToPaise,
 } from "../src/lib/domain/billing-math";
 import { formatSequentialDocNumber } from "../src/lib/domain/invoice-number";
+import { getMedicalStoreDisplayName } from "../src/lib/domain/tenant-display";
 import { DEMO_TENANT_SEED, SEED_MEDICINES } from "./seed-data/medicines";
 
 function addMonthsUtc(base: Date, months: number): Date {
@@ -94,13 +95,6 @@ async function main() {
       password: "shivalay@123",
     },
     {
-      email: "mayuresh@shivalay.in",
-      fullName: "Mayuresh",
-      role: "OWNER",
-      phone: "9820010007",
-      password: "shivalay@123",
-    },
-    {
       email: "doctor@aarogyacare.example",
       fullName: "Dr. Ananya Deshmukh",
       role: "DOCTOR",
@@ -110,12 +104,12 @@ async function main() {
     },
     {
       email: "shubham@shivalay.in",
-      fullName: "Dr. Shubham",
+      fullName: "Dr. Shubham Kumbhar",
       role: "DOCTOR",
       phone: "8867420516",
       password: "shivalay@123",
       doctorQualification: "BAMS",
-      medicalCouncilRegNo: "8855420665",
+      medicalCouncilRegNo: "8867420516",
     },
     {
       email: "reception@aarogyacare.example",
@@ -818,7 +812,7 @@ async function main() {
         igstAmount: dec(totals.igstPaise),
         roundOff: dec(totals.roundOffPaise),
         grandTotal: dec(totals.grandTotalPaise),
-        snapshotStoreName: tenant.name,
+        snapshotStoreName: getMedicalStoreDisplayName(tenant.name),
         snapshotStoreGstin: tenant.gstin,
         snapshotDl20: tenant.drugLicense20,
         snapshotDl20B: tenant.drugLicense20B,

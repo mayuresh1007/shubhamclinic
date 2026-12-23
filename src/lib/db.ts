@@ -71,14 +71,15 @@ function createPgSocket(): Duplex {
 }
 
 function normalizeConnectionString(rawUrl: string): string {
+  const cleaned = rawUrl.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(cleaned);
     if (parsed.searchParams.get("sslmode") === "require") {
       parsed.searchParams.set("sslmode", "verify-full");
     }
     return parsed.toString();
   } catch {
-    return rawUrl;
+    return cleaned;
   }
 }
 
@@ -100,7 +101,8 @@ function createPrismaClient(): PrismaClient {
   const adapter = new PrismaPg({
     connectionString: normalizeConnectionString(rawConnectionString),
     connectionTimeoutMillis: 20_000,
-    max: 10,
+    idleTimeoutMillis: 20_000,
+    max: 5,
     stream: createPgSocket,
   });
 
@@ -112,6 +114,4 @@ function createPrismaClient(): PrismaClient {
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-}
+globalForPrisma.prisma = prisma;

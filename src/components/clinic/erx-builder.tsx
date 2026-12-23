@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -106,6 +107,7 @@ function estimateUnits(pattern: DosagePattern, days: number): number {
 }
 
 export function ErxBuilder(props: ErxBuilderInitialProps) {
+  const queryClient = useQueryClient();
   const [prescriptionId, setPrescriptionId] = useState<string | null>(
     props.initialPrescription?.id ?? null,
   );
@@ -243,6 +245,7 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
       setPrescriptionId(data.prescription.id);
       setRxNumber(data.prescription.prescriptionNumber);
       setHandoffStatus(data.prescription.pharmacyHandoffStatus);
+      void queryClient.invalidateQueries({ queryKey: ["clinic-queue"] });
       setFeedback({
         type: "ok",
         message: `Saved ${data.prescription.prescriptionNumber} (${data.prescription.pharmacyHandoffStatus}).`,
@@ -279,6 +282,7 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
         throw new Error(data.error ?? "Failed to send to pharmacy.");
       }
       setHandoffStatus(data.prescription.pharmacyHandoffStatus);
+      void queryClient.invalidateQueries({ queryKey: ["clinic-queue"] });
       setFeedback({
         type: "ok",
         message: `Sent to Pharmacy! pharmacyHandoffStatus = '${data.prescription.pharmacyHandoffStatus}'.`,

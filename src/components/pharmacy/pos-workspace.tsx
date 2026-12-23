@@ -126,6 +126,7 @@ interface CartLine {
 export function PosWorkspace() {
   const router = useRouter();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const didMountSearchRef = useRef(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [catalog, setCatalog] = useState<PosMedicineItem[]>([]);
@@ -217,6 +218,10 @@ export function PosWorkspace() {
     return () => clearInterval(timer);
   }, [loadCatalog, loadPendingPrescriptions, loadRecentInvoices]);
   useEffect(() => {
+    if (!didMountSearchRef.current) {
+      didMountSearchRef.current = true;
+      return;
+    }
     const handle = setTimeout(() => {
       void loadCatalog(searchQuery);
     }, 120);

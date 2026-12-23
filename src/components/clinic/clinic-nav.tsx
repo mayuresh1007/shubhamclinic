@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, LogOut, PackagePlus, Pill, ShieldAlert, Stethoscope } from "lucide-react";
 import type { UserRole } from "@prisma/client";
 import { Badge } from "@/components/ui/badge";
@@ -58,18 +59,21 @@ export function ClinicNav({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [alertBadge, setAlertBadge] = useState<{
-    total: number;
-    critical: number;
-  }>({ total: 0, critical: 0 });
+  const queryClient = useQueryClient();
 
   const canSeeAlerts = ALERT_ROLES.includes(role);
 
-  const loadAlertSummary = useCallback(async () => {
-    if (!canSeeAlerts) return;
-    try {
+  const alertsSummaryQuery = useQuery<{
+    total: number;
+    critical: number;
+  }>({
+    queryKey: ["pharmacy-alerts-summary", role],
+    enabled: canSeeAlerts,
+    staleTime: 2 * 60_000,
+    gcTime: 10 * 60_000,
+    queryFn: async () => {
       const res = await fetch("/api/pharmacy/alerts");
-      if (!res.ok) return;
+      if (!res.ok) return { total: 0, critical: 0 };
       const data = (await res.json()) as {
         summary?: {
           outOfStockCount: number;
@@ -77,29 +81,26 @@ export function ClinicNav({
           totalAlertCount: number;
         };
       };
-      if (data.summary) {
-        setAlertBadge({
-          total: data.summary.totalAlertCount,
-          critical: data.summary.outOfStockCount + data.summary.expiredBatchCount,
-        });
-      }
-    } catch {
-      // Non-blocking UI badge check
-    }
-  }, [canSeeAlerts]);
+      if (!data.summary) return { total: 0, critical: 0 };
+      return {
+        total: data.summary.totalAlertCount,
+        critical: data.summary.outOfStockCount + data.summary.expiredBatchCount,
+      };
+    },
+  });
+
+  const alertBadge = alertsSummaryQuery.data ?? { total: 0, critical: 0 };
 
   useEffect(() => {
     if (!canSeeAlerts) return;
-    void loadAlertSummary();
-
     const onInventoryUpdated = () => {
-      void loadAlertSummary();
+      void queryClient.invalidateQueries({ queryKey: ["pharmacy-alerts-summary"] });
     };
     window.addEventListener("pharmacy-inventory-updated", onInventoryUpdated);
     return () => {
       window.removeEventListener("pharmacy-inventory-updated", onInventoryUpdated);
     };
-  }, [canSeeAlerts, loadAlertSummary, pathname]);
+  }, [canSeeAlerts, queryClient]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -113,7 +114,7 @@ export function ClinicNav({
         <div className="flex flex-wrap items-center gap-4">
           <Link href="/" className="flex items-center gap-2 font-semibold text-slate-900">
             <Stethoscope className="h-5 w-5 text-teal-700" />
-            <span>Aarogya Care</span>
+            <span>Bramhanath Care</span>
           </Link>
 
           <nav className="flex flex-wrap items-center gap-1" aria-label="Main workspace">

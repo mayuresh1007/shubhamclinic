@@ -13,6 +13,7 @@ import {
   getIndianFiscalYear,
   getNextSequenceNumber,
 } from "@/lib/domain/invoice-number";
+import { getMedicalStoreDisplayName } from "@/lib/domain/tenant-display";
 import {
   buildPosInvoiceCalculation,
   InsufficientStockError,
@@ -305,7 +306,7 @@ export const POST = withPermission(
             igstAmount: decimalFromPaise(calculation.totals.igstPaise),
             roundOff: decimalFromPaise(calculation.totals.roundOffPaise),
             grandTotal: decimalFromPaise(calculation.totals.grandTotalPaise),
-            snapshotStoreName: tenant.name,
+            snapshotStoreName: getMedicalStoreDisplayName(tenant.name),
             snapshotStoreGstin: tenant.gstin,
             snapshotDl20: tenant.drugLicense20,
             snapshotDl20B: tenant.drugLicense20B,

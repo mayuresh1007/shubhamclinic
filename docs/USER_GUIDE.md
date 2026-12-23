@@ -1,6 +1,7 @@
 # Clinic & Medical Store Management Software — Role-Based User Manual
 
 > **Maintained Document:** Keep this guide updated whenever user-facing screens, RBAC roles, logins, keyboard shortcuts, print formats, or workflows change (see [AGENTS.md](../AGENTS.md)).
+> For concise **role playbooks & the use-case coverage/gap tracker** (`Implemented` vs `Partial` vs `Not Built Yet`), see [ROLE_USE_CASES.md](./ROLE_USE_CASES.md).
 
 ---
 
@@ -20,7 +21,7 @@ Open `/login` and sign in using the accounts below (note: `mayuresh@shivalay.in`
 | Role                                | Name                              | Email                            | Default Home            | Top Nav Tabs Visible                                        |
 | :---------------------------------- | :-------------------------------- | :------------------------------- | :---------------------- | :---------------------------------------------------------- |
 | **`OWNER`** _(default on `/login`)_ | Mayuresh                          | `mayuresh@shivalay.in`           | `/clinic`               | `Clinic OPD`, `Pharmacy POS`, `Purchase GRN`, `Stock Alerts`, `H1 Register` |
-| **`DOCTOR`**                        | Dr. Shubham (`BAMS`, `999999999`) | `shubham@shivalay.in`            | `/clinic`               | `Clinic OPD`, `H1 Register`                                                 |
+| **`DOCTOR`**                        | Dr. Shubham (`BAMS`, `8855420665`) | `shubham@shivalay.in`            | `/clinic`               | `Clinic OPD`, `H1 Register`                                                 |
 | **`RECEPTIONIST`**                  | Sneha Joshi                       | `reception@aarogyacare.example`  | `/clinic`               | `Clinic OPD`                                                                |
 | **`PHARMACIST`**                    | Vikram Patil                      | `pharmacist@aarogyacare.example` | `/pharmacy`             | `Pharmacy POS`, `Stock Alerts`, `H1 Register`                               |
 | **`INVENTORY_MANAGER`**             | Mahesh Shinde                     | `inventory@aarogyacare.example`  | `/pharmacy/grn`         | `Purchase GRN`, `Stock Alerts`, `H1 Register`                               |
@@ -97,7 +98,7 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 
 7. **Save, Print & Hand Off to Pharmacy:**
    - Click **Save Draft e-Rx** to save `RX/26-27/xxxxx` as `DRAFT` while still examining the patient.
-   - Click **A4 / A5 Print** (`/clinic/erx/[consultationId]/print`) to print the branded prescription letterhead containing clinic address, your qualification (`MBBS, MD`) & Council Registration No., vitals strip, allergies, medicines, and localized instructions.
+   - Click **A4 / A5 Print** (`/clinic/erx/[consultationId]/print`) to print the branded prescription letterhead containing clinic address, your qualification (`BAMS`) & Council Registration No., vitals strip, allergies, medicines, and localized instructions.
    - Click **Send to Pharmacy** when finished:
      - Saves latest changes
      - Sets `pharmacyHandoffStatus = 'PENDING'`
@@ -133,11 +134,11 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
    - Submit to create the sequential **UHID**.
 
 3. **Issue Walk-In or Appointment Token + Collect Entry 74 Fee:**
-   - Select **Doctor**, **Visit Type** (`Walk-in Token` or `Scheduled Appointment`), and enter **Chief Complaint**.
-   - Enter **Consultation Fee (₹ · GST Exempt)** (e.g., `500.00`).
+   - Select **Consulting Doctor** (defaults to **Dr. Shubham**), **Visit Type** (`Walk-in Token` or `Scheduled Appointment`), and enter **Chief Complaint**.
+   - Enter **Consultation Fee (₹ · GST Exempt)** (defaults to **`100.00`**).
    - Select **Payment Mode**:
      - `Cash` or `UPI` for full payment
-     - `Cash + UPI Split` (`SPLIT`): enter **Cash Amount (₹)** and **UPI Amount (₹)** (must equal the exact consultation fee, e.g. `200.00` + `300.00` = `500.00`)
+     - `Cash + UPI Split` (`SPLIT`): enter **Cash Amount (₹)** and **UPI Amount (₹)** (must equal the exact consultation fee, e.g. `50.00` + `50.00` = `100.00`)
      - `Pending / Credit` for unpaid/deferred fees.
    - Click **Issue Token & Entry 74 Receipt**.
 

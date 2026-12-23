@@ -72,10 +72,12 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
-    const [distRes, catRes, grnRes, alertRes] = await Promise.all([
+  const distributorIdRef = useRef(distributorId);
+  distributorIdRef.current = distributorId;
+
+  const loadStaticData = useCallback(async () => {
+    const [distRes, grnRes, alertRes] = await Promise.all([
       fetch(`/api/pharmacy/distributors?includeInactive=${includeInactiveDistributors ? "true" : "false"}`),
-      fetch(`/api/pharmacy/catalog?q=${encodeURIComponent(medQuery)}&limit=15`),
       fetch("/api/pharmacy/grn"),
       fetch("/api/pharmacy/alerts"),
     ]);
@@ -83,15 +85,12 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
     if (distRes.ok) {
       const distData = (await distRes.json()) as { distributors: DistributorRecord[] };
       setDistributors(distData.distributors);
+      const currentDistId = distributorIdRef.current;
       const firstActive = distData.distributors.find((d) => d.isActive) ?? distData.distributors[0];
-      if (firstActive && !distData.distributors.some((d) => d.id === distributorId)) {
+      if (firstActive && !distData.distributors.some((d) => d.id === currentDistId)) {
         setDistributorId(firstActive.id);
         setIsInterState(firstActive.stateCode !== tenantStateCode);
       }
-    }
-    if (catRes.ok) {
-      const catData = (await catRes.json()) as { medicines: PosMedicineItem[] };
-      setCatalog(catData.medicines);
     }
     if (grnRes.ok) {
       const grnData = (await grnRes.json()) as {
@@ -105,11 +104,30 @@ export function GrnWorkspace({ tenantStateCode }: { tenantStateCode: string }) {
       const alertData = (await alertRes.json()) as { lowStockItems?: LowStockAlertItem[] };
       setLowStockAlerts(alertData.lowStockItems ?? []);
     }
-  }, [distributorId, includeInactiveDistributors, medQuery, tenantStateCode]);
+  }, [includeInactiveDistributors, tenantStateCode]);
+
+  const loadCatalog = useCallback(async (q: string) => {
+    const catRes = await fetch(`/api/pharmacy/catalog?q=${encodeURIComponent(q)}&limit=15`);
+    if (catRes.ok) {
+      const catData = (await catRes.json()) as { medicines: PosMedicineItem[] };
+      setCatalog(catData.medicines);
+    }
+  }, []);
+
+  const loadData = useCallback(async () => {
+    await Promise.all([loadStaticData(), loadCatalog(medQuery)]);
+  }, [loadCatalog, loadStaticData, medQuery]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadStaticData();
+  }, [loadStaticData]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadCatalog(medQuery);
+    }, medQuery ? 150 : 0);
+    return () => clearTimeout(timer);
+  }, [loadCatalog, medQuery]);
 
   const addMedicineLine = useCallback((med: PosMedicineItem, overrideStrips?: number) => {
     setErrorMessage(null);

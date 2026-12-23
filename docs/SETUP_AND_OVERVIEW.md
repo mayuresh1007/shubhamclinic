@@ -172,7 +172,7 @@ Currently, initial tenant/staff/distributor/catalog setup is done through [prism
   - Deploy to a Node.js host (Render, Netlify, or a commercial-tier Vercel plan) connected to Neon Postgres with `DATABASE_URL`, `SESSION_SECRET`, and `APP_URL`.
 
 ### Step D: Current Scope Notes Before Go-Live
-The following capabilities currently exist only at the schema/API/permission layer and do **not** yet have standalone UI pages:
-- Tenant, Staff User, Distributor, and Medicine master CRUD screens
-- Sales return / credit note UI (`pos:return` permission is defined)
+For the full role-by-role use-case status & gap tracker, see [ROLE_USE_CASES.md](./ROLE_USE_CASES.md). The following capabilities currently exist only at the schema/API/permission layer and do **not** yet have standalone UI pages:
+- Tenant settings, Staff User management, and Medicine master CRUD screens *(Distributors can already be created/edited in `/pharmacy/grn`)*
+- Sales return / credit note UI (`pos:return` permission is defined) and Stock Adjustment UI (`inventory:adjust`)
 - Dedicated GST export (`GSTR-1` / `GSTR-2B`) and `audit_logs` viewer UI

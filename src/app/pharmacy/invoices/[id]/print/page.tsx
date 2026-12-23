@@ -301,6 +301,7 @@ export default async function PharmacyInvoicePrintPage({
       a5View={a5View}
       actions={
         <Link
+          key="back-pos"
           href="/pharmacy"
           className="inline-flex h-8 items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
         >

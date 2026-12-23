@@ -99,10 +99,10 @@ export function OpdWorkspace({ role }: { role: UserRole }) {
   const [doctorId, setDoctorId] = useState("");
   const [queueType, setQueueType] = useState<"WALK_IN" | "APPOINTMENT">("WALK_IN");
   const [chiefComplaint, setChiefComplaint] = useState("");
-  const [consultationFee, setConsultationFee] = useState("500.00");
+  const [consultationFee, setConsultationFee] = useState("100.00");
   const [paymentMode, setPaymentMode] = useState<"CASH" | "UPI" | "SPLIT" | "CREDIT">("CASH");
-  const [cashAmount, setCashAmount] = useState("200.00");
-  const [upiAmount, setUpiAmount] = useState("300.00");
+  const [cashAmount, setCashAmount] = useState("50.00");
+  const [upiAmount, setUpiAmount] = useState("50.00");
   const [queueError, setQueueError] = useState<string | null>(null);
 
   const patientsQuery = useQuery<{ patients: PatientRecord[] }>({
@@ -126,7 +126,11 @@ export function OpdWorkspace({ role }: { role: UserRole }) {
     },
   });
 
-  const effectiveDoctorId = doctorId || queueQuery.data?.doctors[0]?.id || "";
+  const doctors = queueQuery.data?.doctors ?? [];
+  const defaultDoctor =
+    doctors.find((doc) => doc.fullName.toLowerCase().includes("shubham")) ??
+    doctors[0];
+  const effectiveDoctorId = doctorId || defaultDoctor?.id || "";
 
   const registerMutation = useMutation({
     mutationFn: async () => {

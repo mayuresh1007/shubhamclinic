@@ -1,18 +1,19 @@
 # Clinic & Medical Store Management Software — Technical Architecture
 
-> **Maintained Document:** Any code change affecting database models, auth/RBAC, domain calculations, API contracts, or routes must update this document alongside [USER_GUIDE.md](./USER_GUIDE.md) (see [AGENTS.md](../AGENTS.md)).
+> **Maintained Document:** Any code change affecting database models, auth/RBAC, domain calculations, API contracts, or routes must update this document alongside [USER_GUIDE.md](./USER_GUIDE.md) and [ROLE_USE_CASES.md](./ROLE_USE_CASES.md) (see [AGENTS.md](../AGENTS.md)).
 
 ---
 
 ## 1. Tech Stack & Repository Layout
 
 - **Framework:** Next.js 15 (`App Router`, React 19, TypeScript strict mode with `noUncheckedIndexedAccess: true`)
-- **Styling / UI:** Tailwind CSS v4 + custom Shadcn-style UI primitives (`src/components/ui/*`), Lucide icons, TanStack React Query (`src/components/providers.tsx`)
-- **Database & ORM:** PostgreSQL (Neon) + Prisma 6 (`prisma/schema.prisma`)
+- **Styling / UI:** Tailwind CSS v4 + custom Shadcn-style UI primitives (`src/components/ui/*`), Lucide icons, TanStack React Query (`src/components/providers.tsx`, 2-minute `staleTime` across navigations)
+- **Database & ORM:** PostgreSQL (Neon, `ap-southeast-1` Singapore) + Prisma 6 (`prisma/schema.prisma`) + `vercel.json` (`regions: ["sin1"]` co-located with Neon)
 - **Validation:** Zod (`src/lib/validation/*`) enforced at every API route boundary
 - **Testing:** Vitest (`vitest.config.ts`) — note: `package.json` uses a Rollup WASM override (`"rollup": "npm:@rollup/wasm-node@4.71.1"`) for Windows Application Control compatibility
 
 ```text
+vercel.json                 # Pins Vercel Serverless Functions to sin1 (Singapore) matching Neon
 prisma/
   schema.prisma             # 14 core multi-tenant tables + enums
   seed.ts                   # Demo tenant, 6 RBAC users, 2 distributors, 50 medicines, batches & samples
@@ -26,16 +27,16 @@ src/
     login/page.tsx          # Staff authentication UI
     clinic/...              # Clinic OPD, Entry 74 Receipt print, Smart e-Rx & print
     pharmacy/...            # Pharmacy POS, Purchase GRN, Stock Alerts, H1 Register, 80mm/A5 invoice print
-    api/...                 # 18 route handlers grouped under auth/, patients/, clinic/, pharmacy/
+    api/...                 # 19 route handlers grouped under auth/, patients/, clinic/, pharmacy/
   components/
-    clinic/                 # clinic-nav, opd-workspace, erx-builder, print-controls
+    clinic/                 # clinic-nav (React Query cached alert badge), opd-workspace, erx-builder, print-controls
     onboarding/             # guided-tour (role- and route-aware walkthrough)
     pharmacy/               # pos-workspace, grn-workspace, alerts-workspace, distributor-modal, schedule-h1-modal, invoice-print-controls
     ui/                     # badge (<span>), button, card, input, label
   lib/
-    db.ts                   # Singleton PrismaClient (@prisma/adapter-pg + pg, IPv4-first + c-ares fallback for Neon)
-    auth/                   # password, session, edge-session, server-session, rbac, api-guard
-    domain/                 # billing-math, fefo, invoice-number, opd-billing, erx-templates
+    db.ts                   # Global singleton PrismaClient (@prisma/adapter-pg + pg, max 5, IPv4-first + c-ares fallback for Neon)
+    auth/                   # password, session, edge-session, server-session (React cache()), rbac, api-guard
+    domain/                 # billing-math, fefo, invoice-number, opd-billing, erx-templates, tenant-display
     pharmacy/               # pos-domain, grn-domain, inventory-alerts + __tests__/
     validation/             # compliance, clinic, pharmacy
 ```

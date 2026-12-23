@@ -4,7 +4,7 @@ import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Aarogya Care — Clinic & Medical Store Management",
+  title: "Bramhanath Care — Clinic & Medical Store Management",
   description:
     "Multi-tenant Indian Clinic OPD, Pharmacy POS, FEFO Inventory, Rule 65 GST Billing & Schedule H1 Compliance.",
 };

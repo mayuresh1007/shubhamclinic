@@ -1046,8 +1046,8 @@ export const SEED_MEDICINES: readonly SeedMedicine[] = [
 
 export const DEMO_TENANT_SEED = {
   id: "tenant_aarogya_demo",
-  name: "Aarogya Care Clinic & Medicals",
-  legalName: "Aarogya Care Healthcare Pvt. Ltd.",
+  name: "Bramhanath Care Clinic & Medicals",
+  legalName: "Bramhanath Care Healthcare Pvt. Ltd.",
   gstin: "27AABCA1234F1Z5",
   stateCode: "27",
   drugLicense20: "MH-MUM-20-2024-00142",

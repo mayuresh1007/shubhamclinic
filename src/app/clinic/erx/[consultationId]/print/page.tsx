@@ -5,6 +5,7 @@ import { scopeToTenant } from "@/lib/auth/rbac";
 import { getVerifiedServerSession } from "@/lib/auth/server-session";
 import { PrintControls } from "@/components/clinic/print-controls";
 import type { ErxItemState, VitalsState } from "@/components/clinic/erx-builder";
+import { getClinicDisplayName } from "@/lib/domain/tenant-display";
 
 export default async function ErxPrintPage({
   params,
@@ -46,6 +47,7 @@ export default async function ErxPrintPage({
     <PrintControls
       actions={
         <Link
+          key="back-erx"
           href={`/clinic/erx/${consultation.id}`}
           className="inline-flex h-8 items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
         >
@@ -57,7 +59,9 @@ export default async function ErxPrintPage({
         {/* Branded Clinic Letterhead */}
         <header className="flex items-start justify-between gap-4 border-b-2 border-teal-800 pb-4">
           <div>
-            <h1 className="text-xl font-bold text-teal-900">{consultation.tenant.name}</h1>
+            <h1 className="text-xl font-bold text-teal-900">
+              {getClinicDisplayName(consultation.tenant.name)}
+            </h1>
             <p className="text-xs text-slate-600">
               {consultation.tenant.address}, {consultation.tenant.city} -{" "}
               {consultation.tenant.pincode}

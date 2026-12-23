@@ -83,7 +83,14 @@ export const GET = withPermission(
       }),
     ]);
 
-    return NextResponse.json({ consultations, doctors, tenant });
+    const orderedDoctors = [...doctors].sort((a, b) => {
+      const aIsDefault = a.fullName.toLowerCase().includes("shubham") ? 0 : 1;
+      const bIsDefault = b.fullName.toLowerCase().includes("shubham") ? 0 : 1;
+      if (aIsDefault !== bIsDefault) return aIsDefault - bIsDefault;
+      return a.fullName.localeCompare(b.fullName);
+    });
+
+    return NextResponse.json({ consultations, doctors: orderedDoctors, tenant });
   },
 );
 
