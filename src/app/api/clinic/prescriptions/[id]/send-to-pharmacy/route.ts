@@ -20,13 +20,30 @@ export const POST = withPermission(
         throw new DomainError("Prescription not found.", 404);
       }
 
-      const handoff = await tx.prescription.update({
-        where: { id: existing.id },
+      // Atomic transition guard: never reset DISPENSED or CANCELLED prescriptions back to PENDING
+      const sentAt = new Date();
+      const transition = await tx.prescription.updateMany({
+        where: {
+          id: existing.id,
+          tenantId: session.tenantId,
+          pharmacyHandoffStatus: { in: ["DRAFT", "PENDING"] },
+        },
         data: {
           pharmacyHandoffStatus: "PENDING",
           status: "PENDING",
-          sentToPharmacyAt: new Date(),
+          sentToPharmacyAt: sentAt,
         },
+      });
+
+      if (transition.count !== 1) {
+        throw new DomainError(
+          `Prescription cannot be sent to pharmacy from status ${existing.pharmacyHandoffStatus}.`,
+          409,
+        );
+      }
+
+      const handoff = await tx.prescription.findFirstOrThrow({
+        where: tenantScope({ id: existing.id }),
       });
 
       if (existing.consultationId) {

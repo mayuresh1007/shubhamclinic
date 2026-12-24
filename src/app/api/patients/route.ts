@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { maskPhone, withPermission } from "@/lib/auth/api-guard";
+import { DomainError, maskPhone, withPermission } from "@/lib/auth/api-guard";
 import { getNextSequenceNumber } from "@/lib/domain/invoice-number";
 import { patientRegistrationSchema } from "@/lib/validation/clinic";
 
@@ -9,6 +9,8 @@ export const POST = withPermission(
   async ({ session, tenantScope }, request: Request) => {
     const body = await request.json();
     const input = patientRegistrationSchema.parse(body);
+
+    const normalizedPhone = input.noPhone ? null : input.phone?.trim() || null;
 
     const patient = await prisma.$transaction(async (tx) => {
       if (input.clientTxnId) {
@@ -22,6 +24,49 @@ export const POST = withPermission(
         });
         if (existing) {
           return existing;
+        }
+      }
+
+      // Resolve familyGroupId strictly within the caller's tenant
+      let familyGroupId: string | null = null;
+      if (input.familyOfPatientId) {
+        const anchor = await tx.patient.findFirst({
+          where: tenantScope({ id: input.familyOfPatientId }),
+          select: { id: true, familyGroupId: true },
+        });
+        if (!anchor) {
+          throw new DomainError("Primary family member not found in this clinic.", 404);
+        }
+        familyGroupId = anchor.familyGroupId ?? anchor.id;
+        if (!anchor.familyGroupId) {
+          await tx.patient.updateMany({
+            where: {
+              id: anchor.id,
+              tenantId: session.tenantId,
+              familyGroupId: null,
+            },
+            data: { familyGroupId },
+          });
+        }
+      } else if (normalizedPhone) {
+        // Auto-link when reusing an existing household mobile number within the same clinic
+        const existingHousehold = await tx.patient.findFirst({
+          where: tenantScope({ phone: normalizedPhone }),
+          orderBy: { createdAt: "asc" },
+          select: { id: true, familyGroupId: true },
+        });
+        if (existingHousehold) {
+          familyGroupId = existingHousehold.familyGroupId ?? existingHousehold.id;
+          if (!existingHousehold.familyGroupId) {
+            await tx.patient.updateMany({
+              where: {
+                id: existingHousehold.id,
+                tenantId: session.tenantId,
+                familyGroupId: null,
+              },
+              data: { familyGroupId },
+            });
+          }
         }
       }
 
@@ -43,9 +88,11 @@ export const POST = withPermission(
           fullName: input.fullName,
           age: input.age,
           gender: input.gender,
-          phone: input.phone,
+          phone: normalizedPhone,
           address: input.address,
-          relationLabel: input.relationLabel || "Self",
+          familyGroupId,
+          relationLabel:
+            input.relationLabel || (input.familyOfPatientId ? "Family Member" : "Self"),
           allergies: input.allergies,
           chronicConditions: input.chronicConditions,
           consentGivenAt: new Date(),
@@ -65,6 +112,9 @@ export const POST = withPermission(
           afterJson: {
             uhid: created.uhid,
             phoneMasked: maskPhone(created.phone),
+            hasPhone: Boolean(created.phone),
+            familyGroupId: created.familyGroupId,
+            linkedFromPatientId: input.familyOfPatientId ?? null,
             consentVersion: created.consentVersion,
             consentGivenAt: created.consentGivenAt.toISOString(),
             allergiesCount: created.allergies.length,

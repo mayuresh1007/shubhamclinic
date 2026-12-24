@@ -1,23 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, LogOut, PackagePlus, Pill, ShieldAlert, Stethoscope } from "lucide-react";
+import { LogOut, ShieldCheck, Stethoscope } from "lucide-react";
 import type { UserRole } from "@prisma/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GuidedTour } from "@/components/onboarding/guided-tour";
+import { CrossAppSwitch } from "@/components/shared/cross-app-switch";
 
-const ALERT_ROLES: readonly UserRole[] = [
-  "OWNER",
-  "PHARMACIST",
-  "INVENTORY_MANAGER",
-  "ACCOUNTANT",
-];
-
-const NAV_LINKS = [
+const CLINIC_NAV_LINKS = [
   {
     href: "/clinic",
     label: "Clinic OPD",
@@ -25,82 +17,24 @@ const NAV_LINKS = [
     roles: ["OWNER", "DOCTOR", "RECEPTIONIST"] as const,
   },
   {
-    href: "/pharmacy",
-    label: "Pharmacy POS",
-    icon: Pill,
-    roles: ["OWNER", "PHARMACIST"] as const,
-  },
-  {
-    href: "/pharmacy/grn",
-    label: "Purchase GRN",
-    icon: PackagePlus,
-    roles: ["OWNER", "INVENTORY_MANAGER"] as const,
-  },
-  {
-    href: "/pharmacy/alerts",
-    label: "Stock Alerts",
-    icon: BellRing,
-    roles: ["OWNER", "PHARMACIST", "INVENTORY_MANAGER", "ACCOUNTANT"] as const,
-  },
-  {
-    href: "/pharmacy/h1-register",
-    label: "H1 Register",
-    icon: ShieldAlert,
-    roles: ["OWNER", "PHARMACIST", "DOCTOR", "INVENTORY_MANAGER", "ACCOUNTANT"] as const,
+    href: "/clinic/h1-audit",
+    label: "H1 Audit",
+    icon: ShieldCheck,
+    roles: ["OWNER", "DOCTOR"] as const,
   },
 ] as const;
 
 export function ClinicNav({
   fullName,
   role,
+  showCrossAppSwitch = false,
 }: {
   fullName: string;
   role: UserRole;
+  showCrossAppSwitch?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const queryClient = useQueryClient();
-
-  const canSeeAlerts = ALERT_ROLES.includes(role);
-
-  const alertsSummaryQuery = useQuery<{
-    total: number;
-    critical: number;
-  }>({
-    queryKey: ["pharmacy-alerts-summary", role],
-    enabled: canSeeAlerts,
-    staleTime: 2 * 60_000,
-    gcTime: 10 * 60_000,
-    queryFn: async () => {
-      const res = await fetch("/api/pharmacy/alerts");
-      if (!res.ok) return { total: 0, critical: 0 };
-      const data = (await res.json()) as {
-        summary?: {
-          outOfStockCount: number;
-          expiredBatchCount: number;
-          totalAlertCount: number;
-        };
-      };
-      if (!data.summary) return { total: 0, critical: 0 };
-      return {
-        total: data.summary.totalAlertCount,
-        critical: data.summary.outOfStockCount + data.summary.expiredBatchCount,
-      };
-    },
-  });
-
-  const alertBadge = alertsSummaryQuery.data ?? { total: 0, critical: 0 };
-
-  useEffect(() => {
-    if (!canSeeAlerts) return;
-    const onInventoryUpdated = () => {
-      void queryClient.invalidateQueries({ queryKey: ["pharmacy-alerts-summary"] });
-    };
-    window.addEventListener("pharmacy-inventory-updated", onInventoryUpdated);
-    return () => {
-      window.removeEventListener("pharmacy-inventory-updated", onInventoryUpdated);
-    };
-  }, [canSeeAlerts, queryClient]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -112,19 +46,21 @@ export function ClinicNav({
     <header className="print:hidden border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-4">
-          <Link href="/" className="flex items-center gap-2 font-semibold text-slate-900">
+          <Link href="/clinic" className="flex items-center gap-2 font-semibold text-slate-900">
             <Stethoscope className="h-5 w-5 text-teal-700" />
-            <span>Bramhanath Care</span>
+            <span>Bramhanath Care Clinic</span>
           </Link>
 
-          <nav className="flex flex-wrap items-center gap-1" aria-label="Main workspace">
-            {NAV_LINKS.filter((item) =>
+          <nav className="flex flex-wrap items-center gap-1" aria-label="Clinic workspace">
+            {CLINIC_NAV_LINKS.filter((item) =>
               (item.roles as readonly UserRole[]).includes(role),
             ).map((item) => {
               const Icon = item.icon;
               const isActive =
-                item.href === "/pharmacy"
-                  ? pathname === "/pharmacy" || pathname.startsWith("/pharmacy/invoices")
+                item.href === "/clinic"
+                  ? pathname === "/clinic" ||
+                    pathname.startsWith("/clinic/erx") ||
+                    pathname.startsWith("/clinic/receipts")
                   : pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
                 <Link
@@ -138,18 +74,6 @@ export function ClinicNav({
                 >
                   <Icon className="h-4 w-4" />
                   <span>{item.label}</span>
-                  {item.href === "/pharmacy/alerts" && alertBadge.total > 0 && (
-                    <span
-                      className={`ml-0.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none ${
-                        alertBadge.critical > 0
-                          ? "bg-red-600 text-white"
-                          : "bg-amber-500 text-white"
-                      }`}
-                      title={`${alertBadge.total} active stock/expiry alert(s)`}
-                    >
-                      {alertBadge.total}
-                    </span>
-                  )}
                 </Link>
               );
             })}
@@ -157,6 +81,7 @@ export function ClinicNav({
         </div>
 
         <div className="flex items-center gap-3">
+          <CrossAppSwitch target="PHARMACY" role={role} enabled={showCrossAppSwitch} />
           <GuidedTour pathname={pathname} role={role} />
           <div className="hidden text-right sm:block">
             <div className="text-sm font-medium text-slate-900">{fullName}</div>

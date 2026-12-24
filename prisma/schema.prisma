@@ -216,8 +216,9 @@ model Patient {
   fullName          String
   age               Int
   gender            Gender
-  phone             String
+  phone             String?
   address           String
+  familyGroupId     String?
   relationLabel     String?
   allergies         String[]   @default([])
   chronicConditions String[]   @default([])
@@ -237,6 +238,7 @@ model Patient {
   @@unique([tenantId, clientTxnId])
   @@index([tenantId, createdAt])
   @@index([tenantId, phone])
+  @@index([tenantId, familyGroupId])
   @@map("patients")
 }
 

@@ -2,13 +2,17 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { hasPermission, scopeToTenant } from "@/lib/auth/rbac";
+import { getRequestAppSurface } from "@/lib/auth/request-surface";
 import { getVerifiedServerSession } from "@/lib/auth/server-session";
-import { ClinicNav } from "@/components/clinic/clinic-nav";
+import { PharmacyNav } from "@/components/pharmacy/pharmacy-nav";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default async function ScheduleH1RegisterPage() {
-  const session = await getVerifiedServerSession();
+  const [surface, session] = await Promise.all([
+    getRequestAppSurface(),
+    getVerifiedServerSession(),
+  ]);
   if (!session) {
     redirect("/login");
   }
@@ -16,7 +20,11 @@ export default async function ScheduleH1RegisterPage() {
   if (!hasPermission(session.role, "h1_register:read")) {
     return (
       <div className="min-h-screen bg-slate-50">
-        <ClinicNav fullName={session.fullName} role={session.role} />
+        <PharmacyNav
+          fullName={session.fullName}
+          role={session.role}
+          showCrossAppSwitch={surface === "COMBINED"}
+        />
         <main className="mx-auto max-w-xl px-6 py-16">
           <div className="rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm">
             <h1 className="text-lg font-semibold text-red-700">Access Restricted (403)</h1>
@@ -42,7 +50,11 @@ export default async function ScheduleH1RegisterPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <ClinicNav fullName={session.fullName} role={session.role} />
+      <PharmacyNav
+        fullName={session.fullName}
+        role={session.role}
+        showCrossAppSwitch={surface === "COMBINED"}
+      />
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
         <Card data-tour="h1-table">
           <CardHeader>

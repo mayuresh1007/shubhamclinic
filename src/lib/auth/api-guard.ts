@@ -20,9 +20,16 @@ export interface ApiContext {
 
 /**
  * Masks sensitive mobile numbers in logs (e.g., 9820012345 -> ******2345).
+ * Safely handles patients registered without a mobile number.
  */
-export function maskPhone(phone: string): string {
+export function maskPhone(phone: string | null | undefined): string {
+  if (!phone) {
+    return "NONE";
+  }
   const clean = phone.trim();
+  if (!clean) {
+    return "NONE";
+  }
   if (clean.length <= 4) {
     return "****";
   }

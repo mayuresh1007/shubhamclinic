@@ -7,6 +7,8 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  FileText,
+  IndianRupee,
   Plus,
   Printer,
   Send,
@@ -15,14 +17,26 @@ import {
 } from "lucide-react";
 import {
   DIAGNOSIS_TEMPLATES,
+  DOSAGE_FORM_LIST,
+  TIMING_DISPLAY_LABELS,
   buildAllLanguageInstructions,
+  estimateDefaultQtyUnits,
+  getDosePresetConfig,
+  normalizeDosageForm,
   type DosagePattern,
+  type ErxDosageForm,
   type InstructionLang,
   type MealTiming,
 } from "@/lib/domain/erx-templates";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -31,6 +45,8 @@ export interface ErxItemState {
   skuCode?: string;
   medicineName: string;
   genericName?: string;
+  dosageForm?: ErxDosageForm;
+  doseAmount?: string;
   pattern: DosagePattern;
   mealTiming: MealTiming;
   durationDays: number;
@@ -67,6 +83,13 @@ export interface ErxBuilderInitialProps {
   consultationId: string;
   receiptNumber: string;
   chiefComplaint: string;
+  consultationBilling: {
+    consultationFee: string;
+    cashAmount: string;
+    upiAmount: string;
+    paymentMode: "CASH" | "UPI" | "SPLIT" | "CREDIT";
+    paymentStatus: string;
+  };
   patient: {
     uhid: string;
     fullName: string;
@@ -94,18 +117,6 @@ export interface ErxBuilderInitialProps {
   initialVitals: VitalsState;
 }
 
-function estimateUnits(pattern: DosagePattern, days: number): number {
-  const perDay: Record<DosagePattern, number> = {
-    "1-0-0": 1,
-    "0-0-1": 1,
-    "1-0-1": 2,
-    "1-1-1": 3,
-    "1-1-1-1": 4,
-    SOS: 2,
-  };
-  return perDay[pattern] * Math.max(1, days);
-}
-
 export function ErxBuilder(props: ErxBuilderInitialProps) {
   const queryClient = useQueryClient();
   const [prescriptionId, setPrescriptionId] = useState<string | null>(
@@ -121,30 +132,81 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
   const [vitals, setVitals] = useState<VitalsState>(
     props.initialPrescription?.vitals ?? props.initialVitals,
   );
-  const [diagnosis, setDiagnosis] = useState<string>(props.initialPrescription?.diagnosis ?? "");
-  const [lang, setLang] = useState<InstructionLang>(
-    props.initialPrescription?.instructionLanguage ?? "EN",
+  const [diagnosis, setDiagnosis] = useState<string>(
+    props.initialPrescription?.diagnosis ?? "",
   );
-  const [notes, setNotes] = useState<string>(props.initialPrescription?.notes ?? "");
+  const [lang, setLang] = useState<InstructionLang>(
+    props.initialPrescription?.instructionLanguage ?? "MR",
+  );
+  const [notes, setNotes] = useState<string>(
+    props.initialPrescription?.notes ?? "",
+  );
   const [followUpDate, setFollowUpDate] = useState<string>(
     props.initialPrescription?.followUpDate ?? "",
   );
-  const [items, setItems] = useState<ErxItemState[]>(props.initialPrescription?.items ?? []);
+  const [items, setItems] = useState<ErxItemState[]>(
+    props.initialPrescription?.items ?? [],
+  );
+
+  // Entry 74 Consultation Fee & Chief Complaint (single-doctor collection inside e-Rx)
+  const [chiefComplaint, setChiefComplaint] = useState(props.chiefComplaint);
+  const [consultationFee, setConsultationFee] = useState(
+    props.consultationBilling.consultationFee,
+  );
+  const [paymentMode, setPaymentMode] = useState<
+    "CASH" | "UPI" | "SPLIT" | "CREDIT"
+  >(props.consultationBilling.paymentMode);
+  const [cashAmount, setCashAmount] = useState(
+    props.consultationBilling.paymentMode === "SPLIT"
+      ? props.consultationBilling.cashAmount
+      : "50.00",
+  );
+  const [upiAmount, setUpiAmount] = useState(
+    props.consultationBilling.paymentMode === "SPLIT"
+      ? props.consultationBilling.upiAmount
+      : "50.00",
+  );
+  const [paymentStatus, setPaymentStatus] = useState(
+    props.consultationBilling.paymentStatus,
+  );
+  const [billingDirty, setBillingDirty] = useState(false);
+  const [savingBilling, setSavingBilling] = useState(false);
 
   // Medicine search & add state
   const [medQuery, setMedQuery] = useState("");
   const [medResults, setMedResults] = useState<MedicineOption[]>([]);
   const [selectedMed, setSelectedMed] = useState<MedicineOption | null>(null);
   const [customMedName, setCustomMedName] = useState("");
+  const [dosageForm, setDosageForm] = useState<ErxDosageForm>("TABLET");
+  const [doseAmount, setDoseAmount] = useState<string>("1 tab");
   const [pattern, setPattern] = useState<DosagePattern>("1-0-1");
   const [mealTiming, setMealTiming] = useState<MealTiming>("AFTER_FOOD");
   const [durationDays, setDurationDays] = useState(5);
   const [qtyUnits, setQtyUnits] = useState(10);
   const [customNote, setCustomNote] = useState("");
 
+  const activeFormPreset = getDosePresetConfig(dosageForm);
+
+  function selectDosageFormPreset(
+    nextForm: ErxDosageForm,
+    nextDays = durationDays,
+    nextPattern = pattern,
+  ) {
+    const preset = getDosePresetConfig(nextForm);
+    setDosageForm(nextForm);
+    setDoseAmount(preset.defaultDose);
+    setMealTiming((prev) =>
+      preset.timingOptions.includes(prev) ? prev : preset.defaultTiming,
+    );
+    setQtyUnits(estimateDefaultQtyUnits(nextPattern, nextDays, nextForm));
+  }
+
   const [saving, setSaving] = useState(false);
   const [sending, setSending] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: "ok" | "err";
+    message: string;
+  } | null>(null);
 
   async function searchMedicines(query: string) {
     setMedQuery(query);
@@ -152,7 +214,9 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
       setMedResults([]);
       return;
     }
-    const res = await fetch(`/api/clinic/medicines?q=${encodeURIComponent(query)}`);
+    const res = await fetch(
+      `/api/clinic/medicines?q=${encodeURIComponent(query)}`,
+    );
     if (res.ok) {
       const data = (await res.json()) as { medicines: MedicineOption[] };
       setMedResults(data.medicines);
@@ -170,6 +234,7 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
           item.pattern,
           item.mealTiming,
           item.durationDays,
+          { dosageForm: item.dosageForm, doseAmount: item.doseAmount },
         );
         return {
           ...item,
@@ -185,10 +250,18 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
   function addLineItem() {
     const medName = selectedMed?.brandName ?? customMedName.trim();
     if (!medName) {
-      setFeedback({ type: "err", message: "Choose a medicine from search or enter a name." });
+      setFeedback({
+        type: "err",
+        message: "Choose a medicine from search or enter a name.",
+      });
       return;
     }
-    const instructions = buildAllLanguageInstructions(pattern, mealTiming, durationDays);
+    const instructions = buildAllLanguageInstructions(
+      pattern,
+      mealTiming,
+      durationDays,
+      { dosageForm, doseAmount },
+    );
     setItems((prev) => [
       ...prev,
       {
@@ -196,6 +269,8 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
         skuCode: selectedMed?.skuCode,
         medicineName: medName,
         genericName: selectedMed?.genericName,
+        dosageForm,
+        doseAmount,
         pattern,
         mealTiming,
         durationDays,
@@ -211,15 +286,71 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
     setMedQuery("");
     setMedResults([]);
     setCustomNote("");
+    selectDosageFormPreset("TABLET", durationDays, pattern);
     setFeedback(null);
+  }
+
+  async function saveConsultationBilling(): Promise<boolean> {
+    setSavingBilling(true);
+    try {
+      const res = await fetch(`/api/clinic/queue/${props.consultationId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chiefComplaint: chiefComplaint.trim() || "OPD Consultation",
+          consultationFee,
+          paymentMode,
+          ...(paymentMode === "SPLIT" ? { cashAmount, upiAmount } : {}),
+        }),
+      });
+      const data = (await res.json()) as {
+        consultation?: { paymentStatus: string; consultationFee: string };
+        error?: string;
+        issues?: Array<{ message: string }>;
+      };
+      if (!res.ok || !data.consultation) {
+        throw new Error(
+          data.issues?.[0]?.message ??
+            data.error ??
+            "Failed to update consultation fee.",
+        );
+      }
+      setPaymentStatus(data.consultation.paymentStatus);
+      setBillingDirty(false);
+      void queryClient.invalidateQueries({ queryKey: ["clinic-queue"] });
+      void queryClient.invalidateQueries({ queryKey: ["clinic-unpaid"] });
+      setFeedback({
+        type: "ok",
+        message: `Fee & complaint updated (${data.consultation.paymentStatus} · ${paymentMode}).`,
+      });
+      return true;
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Failed to save consultation fee.",
+      });
+      return false;
+    } finally {
+      setSavingBilling(false);
+    }
   }
 
   async function savePrescription(): Promise<string | null> {
     setSaving(true);
     setFeedback(null);
     try {
+      if (billingDirty) {
+        const billingOk = await saveConsultationBilling();
+        if (!billingOk) return null;
+      }
+
       const cleanVitals = Object.fromEntries(
-        Object.entries(vitals).filter(([, v]) => v !== undefined && !Number.isNaN(v)),
+        Object.entries(vitals).filter(
+          ([, v]) => v !== undefined && !Number.isNaN(v),
+        ),
       );
       const res = await fetch("/api/clinic/prescriptions", {
         method: "POST",
@@ -235,12 +366,18 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
         }),
       });
       const data = (await res.json()) as {
-        prescription?: { id: string; prescriptionNumber: string; pharmacyHandoffStatus: string };
+        prescription?: {
+          id: string;
+          prescriptionNumber: string;
+          pharmacyHandoffStatus: string;
+        };
         error?: string;
         issues?: Array<{ message: string }>;
       };
       if (!res.ok || !data.prescription) {
-        throw new Error(data.issues?.[0]?.message ?? data.error ?? "Failed to save e-Rx.");
+        throw new Error(
+          data.issues?.[0]?.message ?? data.error ?? "Failed to save e-Rx.",
+        );
       }
       setPrescriptionId(data.prescription.id);
       setRxNumber(data.prescription.prescriptionNumber);
@@ -271,9 +408,12 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
       const targetId = savedId ?? prescriptionId;
       if (!targetId) return;
 
-      const res = await fetch(`/api/clinic/prescriptions/${targetId}/send-to-pharmacy`, {
-        method: "POST",
-      });
+      const res = await fetch(
+        `/api/clinic/prescriptions/${targetId}/send-to-pharmacy`,
+        {
+          method: "POST",
+        },
+      );
       const data = (await res.json()) as {
         prescription?: { pharmacyHandoffStatus: string };
         error?: string;
@@ -290,14 +430,20 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
     } catch (err) {
       setFeedback({
         type: "err",
-        message: err instanceof Error ? err.message : "Failed to send to pharmacy.",
+        message:
+          err instanceof Error ? err.message : "Failed to send to pharmacy.",
       });
     } finally {
       setSending(false);
     }
   }
 
-  const previewInstructions = buildAllLanguageInstructions(pattern, mealTiming, durationDays);
+  const previewInstructions = buildAllLanguageInstructions(
+    pattern,
+    mealTiming,
+    durationDays,
+    { dosageForm, doseAmount },
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
@@ -312,7 +458,9 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
             <span>OPD Queue</span>
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Smart e-Rx Builder</h1>
+            <h1 className="text-xl font-bold text-slate-900">
+              Smart e-Rx Builder
+            </h1>
             <p className="text-xs text-slate-600">
               {props.receiptNumber} · {props.doctor.fullName} (
               {props.doctor.doctorQualification ?? "MBBS"})
@@ -320,8 +468,13 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
           </div>
         </div>
 
-        <div data-tour="erx-actions" className="flex flex-wrap items-center gap-2">
-          <Badge variant={handoffStatus === "PENDING" ? "default" : "secondary"}>
+        <div
+          data-tour="erx-actions"
+          className="flex flex-wrap items-center gap-2"
+        >
+          <Badge
+            variant={handoffStatus === "PENDING" ? "default" : "secondary"}
+          >
             Pharmacy Handoff: {handoffStatus}
           </Badge>
           {rxNumber && (
@@ -329,13 +482,20 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
               {rxNumber}
             </Badge>
           )}
-          <Button type="button" variant="outline" onClick={savePrescription} disabled={saving}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={savePrescription}
+            disabled={saving}
+          >
             {saving ? "Saving..." : "Save Draft e-Rx"}
           </Button>
           <Button
             type="button"
             onClick={handleSendToPharmacy}
-            disabled={sending || saving || items.length === 0 || !diagnosis.trim()}
+            disabled={
+              sending || saving || items.length === 0 || !diagnosis.trim()
+            }
           >
             <Send className="h-4 w-4" />
             <span>{sending ? "Sending..." : "Send to Pharmacy"}</span>
@@ -369,13 +529,16 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
         <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-lg font-semibold text-slate-900">{props.patient.fullName}</span>
+              <span className="text-lg font-semibold text-slate-900">
+                {props.patient.fullName}
+              </span>
               <Badge variant="outline" className="font-mono">
                 {props.patient.uhid}
               </Badge>
             </div>
             <p className="text-sm text-slate-600">
-              {props.patient.age}y / {props.patient.gender} · Chief Complaint: {props.chiefComplaint}
+              {props.patient.age}y / {props.patient.gender} · Chief Complaint:{" "}
+              {chiefComplaint}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -394,13 +557,125 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
         </CardContent>
       </Card>
 
+      {/* Single-Doctor Consultation Fee & Entry 74 Receipt */}
+      <Card>
+        <CardContent className="pt-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <IndianRupee className="h-4 w-4 text-teal-700" />
+              <span className="text-sm font-semibold text-slate-900">
+                Consultation Fee &amp; Entry 74 Receipt
+              </span>
+              <Badge variant={paymentStatus === "PAID" ? "default" : "warning"}>
+                {paymentStatus === "PAID" ? "PAID" : "FEE PENDING"}
+              </Badge>
+              <Badge variant="outline" className="text-[11px]">
+                GST Exempt · Entry 74
+              </Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={savingBilling}
+                onClick={() => void saveConsultationBilling()}
+              >
+                {savingBilling ? "Saving..." : "Save Fee / Collect"}
+              </Button>
+              <Link
+                href={`/clinic/receipts/${props.consultationId}`}
+                className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>Print Receipt</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-12">
+            <div className="space-y-1 sm:col-span-5">
+              <Label htmlFor="erx-complaint">Chief Complaint</Label>
+              <Input
+                id="erx-complaint"
+                value={chiefComplaint}
+                onChange={(e) => {
+                  setChiefComplaint(e.target.value);
+                  setBillingDirty(true);
+                }}
+                placeholder="e.g. Fever & sore throat since 2 days"
+              />
+            </div>
+
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="erx-fee">Fee (₹)</Label>
+              <Input
+                id="erx-fee"
+                value={consultationFee}
+                onChange={(e) => {
+                  setConsultationFee(e.target.value);
+                  setBillingDirty(true);
+                }}
+              />
+            </div>
+
+            <div className="space-y-1 sm:col-span-3">
+              <Label htmlFor="erx-pay-mode">Payment Mode</Label>
+              <select
+                id="erx-pay-mode"
+                value={paymentMode}
+                onChange={(e) => {
+                  setPaymentMode(e.target.value as typeof paymentMode);
+                  setBillingDirty(true);
+                }}
+                className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+              >
+                <option value="CASH">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="SPLIT">Cash + UPI Split</option>
+                <option value="CREDIT">Pending / Credit</option>
+              </select>
+            </div>
+
+            {paymentMode === "SPLIT" && (
+              <div className="grid grid-cols-2 gap-2 sm:col-span-2">
+                <div className="space-y-1">
+                  <Label htmlFor="erx-cash">Cash (₹)</Label>
+                  <Input
+                    id="erx-cash"
+                    value={cashAmount}
+                    onChange={(e) => {
+                      setCashAmount(e.target.value);
+                      setBillingDirty(true);
+                    }}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="erx-upi">UPI (₹)</Label>
+                  <Input
+                    id="erx-upi"
+                    value={upiAmount}
+                    onChange={(e) => {
+                      setUpiAmount(e.target.value);
+                      setBillingDirty(true);
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left: Vitals + Diagnosis Templates */}
         <div className="space-y-6 lg:col-span-5">
           <Card>
             <CardHeader>
               <CardTitle>Vitals Entry</CardTitle>
-              <CardDescription>Recorded directly onto consultation &amp; Rx header.</CardDescription>
+              <CardDescription>
+                Recorded directly onto consultation &amp; Rx header.
+              </CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
@@ -412,7 +687,9 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                   onChange={(e) =>
                     setVitals((v) => ({
                       ...v,
-                      bpSystolic: e.target.value ? Number(e.target.value) : undefined,
+                      bpSystolic: e.target.value
+                        ? Number(e.target.value)
+                        : undefined,
                     }))
                   }
                   placeholder="120"
@@ -427,7 +704,9 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                   onChange={(e) =>
                     setVitals((v) => ({
                       ...v,
-                      bpDiastolic: e.target.value ? Number(e.target.value) : undefined,
+                      bpDiastolic: e.target.value
+                        ? Number(e.target.value)
+                        : undefined,
                     }))
                   }
                   placeholder="80"
@@ -442,7 +721,9 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                   onChange={(e) =>
                     setVitals((v) => ({
                       ...v,
-                      pulseBpm: e.target.value ? Number(e.target.value) : undefined,
+                      pulseBpm: e.target.value
+                        ? Number(e.target.value)
+                        : undefined,
                     }))
                   }
                   placeholder="78"
@@ -458,7 +739,9 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                   onChange={(e) =>
                     setVitals((v) => ({
                       ...v,
-                      tempF: e.target.value ? Number(e.target.value) : undefined,
+                      tempF: e.target.value
+                        ? Number(e.target.value)
+                        : undefined,
                     }))
                   }
                   placeholder="98.6"
@@ -489,7 +772,9 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                   onChange={(e) =>
                     setVitals((v) => ({
                       ...v,
-                      weightKg: e.target.value ? Number(e.target.value) : undefined,
+                      weightKg: e.target.value
+                        ? Number(e.target.value)
+                        : undefined,
                     }))
                   }
                   placeholder="68"
@@ -564,7 +849,8 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                 <div>
                   <CardTitle>Medicines &amp; Dosage Instructions</CardTitle>
                   <CardDescription>
-                    Auto-translates dosage into English, Marathi (मराठी), and Hindi (हिन्दी).
+                    Auto-translates dosage into English, Marathi (मराठी), and
+                    Hindi (हिन्दी).
                   </CardDescription>
                 </div>
                 <div className="flex gap-1">
@@ -609,16 +895,30 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                               setSelectedMed(m);
                               setMedQuery(`${m.brandName} (${m.genericName})`);
                               setMedResults([]);
+                              selectDosageFormPreset(normalizeDosageForm(m.dosageForm));
                             }}
                             className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-teal-50"
                           >
                             <span>
-                              <strong className="text-slate-900">{m.brandName}</strong> ·{" "}
-                              {m.genericName} ({m.packLabel})
+                              <strong className="text-slate-900">
+                                {m.brandName}
+                              </strong>{" "}
+                              · {m.genericName} ({m.packLabel})
                             </span>
-                            <Badge variant={m.scheduleType === "H1" ? "destructive" : "outline"}>
-                              {m.scheduleType}
-                            </Badge>
+                            <div className="flex items-center gap-1">
+                              <Badge variant="secondary" className="text-[10px]">
+                                {m.dosageForm}
+                              </Badge>
+                              <Badge
+                                variant={
+                                  m.scheduleType === "H1"
+                                    ? "destructive"
+                                    : "outline"
+                                }
+                              >
+                                {m.scheduleType}
+                              </Badge>
+                            </div>
                           </button>
                         ))}
                       </div>
@@ -627,7 +927,9 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
 
                   {!selectedMed && (
                     <div className="sm:col-span-2 space-y-1">
-                      <Label htmlFor="custom-med">Or Custom Medicine Name</Label>
+                      <Label htmlFor="custom-med">
+                        Or Custom Medicine Name
+                      </Label>
                       <Input
                         id="custom-med"
                         value={customMedName}
@@ -638,6 +940,40 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                   )}
 
                   <div className="space-y-1">
+                    <Label htmlFor="rx-form">Medicine Form</Label>
+                    <select
+                      id="rx-form"
+                      value={dosageForm}
+                      onChange={(e) =>
+                        selectDosageFormPreset(e.target.value as ErxDosageForm)
+                      }
+                      className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                    >
+                      {DOSAGE_FORM_LIST.map((preset) => (
+                        <option key={preset.form} value={preset.form}>
+                          {preset.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="rx-dose">Dose per Intake</Label>
+                    <select
+                      id="rx-dose"
+                      value={doseAmount}
+                      onChange={(e) => setDoseAmount(e.target.value)}
+                      className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                    >
+                      {activeFormPreset.doseOptions.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
                     <Label htmlFor="rx-pattern">Frequency Pattern</Label>
                     <select
                       id="rx-pattern"
@@ -645,7 +981,9 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                       onChange={(e) => {
                         const next = e.target.value as DosagePattern;
                         setPattern(next);
-                        setQtyUnits(estimateUnits(next, durationDays));
+                        setQtyUnits(
+                          estimateDefaultQtyUnits(next, durationDays, dosageForm),
+                        );
                       }}
                       className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
                     >
@@ -659,17 +997,28 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                   </div>
 
                   <div className="space-y-1">
-                    <Label htmlFor="rx-meal">Meal Timing</Label>
+                    <Label htmlFor="rx-meal">
+                      {dosageForm === "DROPS" ||
+                      dosageForm === "CREAM" ||
+                      dosageForm === "OINTMENT" ||
+                      dosageForm === "GEL" ||
+                      dosageForm === "SPRAY"
+                        ? "Site / Application Timing"
+                        : "Meal Timing"}
+                    </Label>
                     <select
                       id="rx-meal"
                       value={mealTiming}
-                      onChange={(e) => setMealTiming(e.target.value as MealTiming)}
+                      onChange={(e) =>
+                        setMealTiming(e.target.value as MealTiming)
+                      }
                       className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
                     >
-                      <option value="AFTER_FOOD">After Food</option>
-                      <option value="BEFORE_FOOD">Before Food</option>
-                      <option value="EMPTY_STOMACH">Empty Stomach</option>
-                      <option value="AT_BEDTIME">At Bedtime</option>
+                      {activeFormPreset.timingOptions.map((t) => (
+                        <option key={t} value={t}>
+                          {TIMING_DISPLAY_LABELS[t]}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -684,19 +1033,23 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                       onChange={(e) => {
                         const d = Math.max(1, Number(e.target.value) || 1);
                         setDurationDays(d);
-                        setQtyUnits(estimateUnits(pattern, d));
+                        setQtyUnits(
+                          estimateDefaultQtyUnits(pattern, d, dosageForm),
+                        );
                       }}
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <Label htmlFor="rx-qty">Total Units (Base Int)</Label>
+                    <Label htmlFor="rx-qty">{activeFormPreset.qtyLabel}</Label>
                     <Input
                       id="rx-qty"
                       type="number"
                       min={1}
                       value={qtyUnits}
-                      onChange={(e) => setQtyUnits(Math.max(1, Number(e.target.value) || 1))}
+                      onChange={(e) =>
+                        setQtyUnits(Math.max(1, Number(e.target.value) || 1))
+                      }
                     />
                   </div>
 
@@ -712,7 +1065,9 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                 </div>
 
                 <div className="rounded border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
-                  <span className="font-semibold text-teal-800">Preview ({lang}): </span>
+                  <span className="font-semibold text-teal-800">
+                    Preview ({lang}):{" "}
+                  </span>
                   {previewInstructions[lang]}
                 </div>
 
@@ -738,18 +1093,37 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                     >
                       <div className="space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-slate-400">{index + 1}.</span>
-                          <span className="font-semibold text-slate-900">{item.medicineName}</span>
+                          <span className="text-xs font-bold text-slate-400">
+                            {index + 1}.
+                          </span>
+                          <span className="font-semibold text-slate-900">
+                            {item.medicineName}
+                          </span>
                           {item.genericName && (
-                            <span className="text-xs text-slate-500">({item.genericName})</span>
+                            <span className="text-xs text-slate-500">
+                              ({item.genericName})
+                            </span>
                           )}
-                          <Badge variant="outline" className="font-mono text-[11px]">
-                            Qty: {item.qtyUnits} units
+                          {item.dosageForm && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              {item.dosageForm}
+                            </Badge>
+                          )}
+                          <Badge
+                            variant="outline"
+                            className="font-mono text-[11px]"
+                          >
+                            Qty: {item.qtyUnits}{" "}
+                            {getDosePresetConfig(item.dosageForm).unitSummaryEn}
                           </Badge>
                         </div>
-                        <p className="text-sm text-teal-800">{displayInstruction}</p>
+                        <p className="text-sm text-teal-800">
+                          {displayInstruction}
+                        </p>
                         {item.customNote && (
-                          <p className="text-xs text-slate-500">Note: {item.customNote}</p>
+                          <p className="text-xs text-slate-500">
+                            Note: {item.customNote}
+                          </p>
                         )}
                       </div>
                       <Button
@@ -757,7 +1131,11 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
                         size="sm"
                         variant="outline"
                         aria-label={`Remove ${item.medicineName}`}
-                        onClick={() => setItems((prev) => prev.filter((_, idx) => idx !== index))}
+                        onClick={() =>
+                          setItems((prev) =>
+                            prev.filter((_, idx) => idx !== index),
+                          )
+                        }
                       >
                         <Trash2 className="h-3.5 w-3.5 text-red-600" />
                       </Button>
@@ -767,7 +1145,8 @@ export function ErxBuilder(props: ErxBuilderInitialProps) {
 
                 {items.length === 0 && (
                   <p className="py-6 text-center text-sm text-slate-500">
-                    No medicines added yet. Pick a diagnosis template or search above.
+                    No medicines added yet. Pick a diagnosis template or search
+                    above.
                   </p>
                 )}
               </div>

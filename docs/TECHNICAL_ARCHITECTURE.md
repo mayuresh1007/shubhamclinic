@@ -18,27 +18,29 @@ prisma/
   schema.prisma             # 14 core multi-tenant tables + enums
   seed.ts                   # Demo tenant, 6 RBAC users, 2 distributors, 50 medicines, batches & samples
   seed-data/medicines.ts    # 50 realistic Indian medicines (OTC/H/H1, 0/5/12/18% GST)
-  migrations/               # 0001_init, 0002_clinic_opd_erx, 0003_distributor_audit_actions
+  migrations/               # 0001_init, 0002_clinic_opd_erx, 0003_distributor_audit_actions, 0004_optional_phone_and_family_group
 src/
-  middleware.ts             # Edge HMAC session gate + verified header injection
+  middleware.ts             # Edge HMAC session gate, host-based surface isolation (CLINIC/PHARMACY/COMBINED) & header injection
   app/
-    page.tsx                # Landing overview
+    page.tsx                # Session/surface-aware redirect or clean dual-portal chooser
     icon.svg                # App favicon
-    login/page.tsx          # Staff authentication UI
-    clinic/...              # Clinic OPD, Entry 74 Receipt print, Smart e-Rx & print
+    login/page.tsx          # Surface-aware staff authentication UI (Server wrapper + client LoginForm)
+    clinic/...              # Clinic OPD, Entry 74 Receipt print, Smart e-Rx & print, read-only H1 Audit (/clinic/h1-audit)
     pharmacy/...            # Pharmacy POS, Purchase GRN, Stock Alerts, H1 Register, 80mm/A5 invoice print
-    api/...                 # 19 route handlers grouped under auth/, patients/, clinic/, pharmacy/
+    api/...                 # 20 route handlers grouped under auth/, patients/, clinic/, pharmacy/
   components/
-    clinic/                 # clinic-nav (React Query cached alert badge), opd-workspace, erx-builder, print-controls
-    onboarding/             # guided-tour (role- and route-aware walkthrough)
-    pharmacy/               # pos-workspace, grn-workspace, alerts-workspace, distributor-modal, schedule-h1-modal, invoice-print-controls
+    auth/                   # login-form (surface-filtered branding & dev quick-fill)
+    clinic/                 # clinic-nav (Clinic-only), opd-workspace, erx-builder, print-controls
+    onboarding/             # guided-tour (role-, surface-, and route-aware walkthrough)
+    pharmacy/               # pharmacy-nav (Medical Store-only + React Query alert badge), pos-workspace, grn-workspace, alerts-workspace, distributor-modal, schedule-h1-modal, invoice-print-controls
+    shared/                 # cross-app-switch (OWNER-only switcher, hidden on isolated hosts)
     ui/                     # badge (<span>), button, card, input, label
   lib/
     db.ts                   # Global singleton PrismaClient (@prisma/adapter-pg + pg, max 5, IPv4-first + c-ares fallback for Neon)
-    auth/                   # password, session, edge-session, server-session (React cache()), rbac, api-guard
-    domain/                 # billing-math, fefo, invoice-number, opd-billing, erx-templates, tenant-display
+    auth/                   # password, session, edge-session, server-session (React cache()), request-surface, rbac, api-guard
+    domain/                 # app-surface, billing-math, fefo, invoice-number, opd-billing, erx-templates, tenant-display
     pharmacy/               # pos-domain, grn-domain, inventory-alerts + __tests__/
-    validation/             # compliance, clinic, pharmacy
+    validation/             # compliance, rx-handoff (shared itemsJson contract), clinic, pharmacy
 ```
 
 ---
@@ -49,7 +51,8 @@ src/
 1. **Password Hashing** ([password.ts](file:///d:/Ai/medical/src/lib/auth/password.ts)): `node:crypto` `scrypt` per-user salt stored as `scrypt$...` and verified via timing-safe comparison.
 2. **Stateless Cookie + DB Revocation** ([session.ts](file:///d:/Ai/medical/src/lib/auth/session.ts), [edge-session.ts](file:///d:/Ai/medical/src/lib/auth/edge-session.ts), [server-session.ts](file:///d:/Ai/medical/src/lib/auth/server-session.ts)):
    - `POST /api/auth/login` sets an HTTP-only HMAC-SHA256 cookie `cm_session` (`12h` TTL) signed with `SESSION_SECRET` containing `{ userId, tenantId, role, tokenVersion, iat, exp }`.
-   - **Edge Layer** ([middleware.ts](file:///d:/Ai/medical/src/middleware.ts)): Uses Web Crypto `HMAC-SHA256` (`verifySessionTokenEdge`) on `/clinic/:path*`, `/pharmacy/:path*`, `/api/clinic/:path*`, `/api/patients/:path*`, and `/api/pharmacy/:path*`. Rejects unauthenticated requests (`401` for API, `307 -> /login?next=...` for pages) and attaches `x-verified-user-id`, `x-verified-tenant-id`, and `x-verified-role`.
+   - **Edge Layer** ([middleware.ts](file:///d:/Ai/medical/src/middleware.ts)): Uses Web Crypto `HMAC-SHA256` (`verifySessionTokenEdge`) on `/clinic/:path*`, `/pharmacy/:path*`, `/api/clinic/:path*`, `/api/patients/:path*`, and `/api/pharmacy/:path*`, and resolves the active host surface (`CLINIC` / `PHARMACY` / `COMBINED` via `CLINIC_HOSTS` & `PHARMACY_HOSTS` in [app-surface.ts](file:///d:/Ai/medical/src/lib/domain/app-surface.ts)). Sets `x-app-surface`, rejects unauthenticated requests (`401` for API, `307 -> /login?next=...` for pages), blocks cross-surface paths/roles when dedicated hosts are configured, and attaches `x-verified-user-id`, `x-verified-tenant-id`, and `x-verified-role`.
+   - **Module Boundary Isolation:** Clinic (`src/app/clinic`, `src/components/clinic`, `src/app/api/clinic`, `src/app/api/patients`) and Pharmacy (`src/app/pharmacy`, `src/components/pharmacy`, `src/app/api/pharmacy`) use separate nav shells (`ClinicNav` vs `PharmacyNav`), separate H1 views (`/clinic/h1-audit` read-only vs `/pharmacy/h1-register`), an isolated `OWNER`-only switcher (`CrossAppSwitch`, rendered only in `COMBINED` mode), and a Vitest boundary guard (`src/__tests__/module-boundaries.test.ts`). The persisted e-Rx handoff contract (`prescriptions.itemsJson`) is validated through `parseRxItemsJson` in [rx-handoff.ts](file:///d:/Ai/medical/src/lib/validation/rx-handoff.ts), and `DRAFT -> PENDING -> DISPENSED` transitions use atomic `updateMany` guards.
    - **Server/DB Layer** (`getVerifiedServerSession`): Re-verifies HMAC signature, fetches the user scoped to `payload.tenantId`, confirms `isActive: true` and `user.tokenVersion === payload.tokenVersion` (enabling immediate session revocation).
 
 ### 2.2 Server-Side RBAC & Tenant Isolation ([rbac.ts](file:///d:/Ai/medical/src/lib/auth/rbac.ts), [api-guard.ts](file:///d:/Ai/medical/src/lib/auth/api-guard.ts))
@@ -63,7 +66,7 @@ src/
   - `INVENTORY_MANAGER`: `inventory:grn`, `inventory:adjust`, `h1_register:read`
   - `ACCOUNTANT`: `reports:gst`, `h1_register:read`, `audit_logs:read`
 - `purchase_rates:read` is strictly `OWNER`-only (`src/app/api/pharmacy/grn/route.ts` masks financial cost columns for non-Owners; `/api/pharmacy/catalog` never queries or returns `purchaseRatePerStrip` / `landedUnitCost`).
-- `maskPhone(phone)` masks patient mobile numbers in audit logs (`******2345`).
+- `maskPhone(phone)` masks patient mobile numbers in audit logs (`******2345`), returning `"NONE"` safely when a patient has no mobile number.
 
 ---
 
@@ -73,7 +76,7 @@ Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tran
 
 1. **`tenants`** (`Tenant`): Clinic & store profile, `gstin`, `stateCode` (`27`), `drugLicense20`/`20B`/`21`/`21B`, fiscal prefixes (`INV`, `OPD`).
 2. **`users`** (`User`): Staff accounts, `role`, `doctorQualification`, `medicalCouncilRegNo`, `tokenVersion`.
-3. **`patients`** (`Patient`): `uhid`, demographics, `relationLabel`, `allergies[]`, `chronicConditions[]`, DPDP `consentGivenAt` & `consentVersion`.
+3. **`patients`** (`Patient`): `uhid`, demographics, nullable `phone` (optional via `noPhone` toggle), `familyGroupId` (indexed `@@index([tenantId, familyGroupId])`), `relationLabel`, `allergies[]`, `chronicConditions[]`, DPDP `consentGivenAt` & `consentVersion`.
 4. **`consultations`** (`Consultation`): Token queue (`tokenNumber`, `queueType`, `queueStatus`), vitals/diagnosis, GST-exempt `consultationFee`, `cashAmount`, `upiAmount`, `paymentMode`, doctor & patient snapshots.
 5. **`prescriptions`** (`Prescription`): `prescriptionNumber` (`RX/YY-YY/xxxxx`), `vitalsJson`, `diagnosis`, `instructionLanguage` (`EN`/`MR`/`HI`), `itemsJson`, `pharmacyHandoffStatus` (`DRAFT` → `PENDING` → `DISPENSED`), `sentToPharmacyAt`, `followUpDate`.
 6. **`distributors`** (`Distributor`): Wholesale suppliers (`gstin`, `stateCode`, `drugLicenseNo`).
@@ -110,7 +113,7 @@ Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tran
 - [opd-billing.ts](file:///d:/Ai/medical/src/lib/domain/opd-billing.ts): Enforces GST-exempt Entry 74 consultation billing and `SPLIT` payment validation (`cashPaise + upiPaise === feePaise`).
 - [invoice-number.ts](file:///d:/Ai/medical/src/lib/domain/invoice-number.ts): Indian fiscal year helper (`getIndianFiscalYear` rolling over April 1, e.g. `26-27`), `formatSequentialDocNumber(prefix, fy, seq)` (`INV/26-27/00001`, `OPD/26-27/00001`, `GRN/26-27/00001`, `RX/26-27/00001`), and collision-proof `extractTrailingSequence` / `getNextSequenceNumber` used across OPD tokens, e-Rx, POS invoices, GRNs, and patient `UHID`s.
 - [inventory-alerts.ts](file:///d:/Ai/medical/src/lib/pharmacy/inventory-alerts.ts): Shared `computeSellableUnits`, `getMedicineStockStatus`, and `evaluateInventoryAlerts` (counting only non-expired, non-sample active batches for low/out-of-stock thresholds plus quarantine & near-expiry windows).
-- [erx-templates.ts](file:///d:/Ai/medical/src/lib/domain/erx-templates.ts): `DIAGNOSIS_TEMPLATES` and `buildAllLanguageInstructions` (`EN`, `MR`, `HI`).
+- [erx-templates.ts](file:///d:/Ai/medical/src/lib/domain/erx-templates.ts): `DIAGNOSIS_TEMPLATES`, `DOSAGE_FORM_PRESETS` (form-aware dose amounts, timings, and bottle/pack quantity defaults for `TABLET`, `CAPSULE`, `SYRUP`, `SUSPENSION`, `DROPS`, `CREAM`/`OINTMENT`/`GEL`, `INHALER`, `SPRAY`, `SACHET`, `INJECTION`), and `buildAllLanguageInstructions` (`EN`, `MR`, `HI`).
 
 ---
 
@@ -121,11 +124,12 @@ Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tran
 | `/api/auth/login` | `POST` | Public | Verify password, issue `cm_session` cookie |
 | `/api/auth/logout` | `POST` | Public | Clear `cm_session` cookie |
 | `/api/auth/me` | `GET` | Authenticated | Return verified server session user |
-| `/api/patients` | `POST` | `patients:write` | Register patient (`UHID-xxxx`, DPDP consent, audit log) |
-| `/api/patients/search` | `GET` | `patients:write` | Search family profiles by `q` (phone, UHID, name) |
-| `/api/clinic/queue` | `GET`, `POST` | `consultations:write` | List daily OPD tokens / create token + Entry 74 billing |
-| `/api/clinic/queue/[id]` | `PATCH` | `consultations:write` | Update queue status or payment split |
+| `/api/patients` | `POST` | `patients:write` | Register patient (`UHID-xxxx`, optional `noPhone`/`phone`, tenant-scoped `familyOfPatientId` linking & household auto-link, DPDP consent, audit log) |
+| `/api/patients/search` | `GET` | `patients:write` | Search family profiles by `q` (phone, UHID, name) or `?familyOf=<id>` with automatic `familyGroupId` / shared-phone sibling expansion |
+| `/api/clinic/queue` | `GET`, `POST` | `consultations:write` | List daily OPD visits + `unpaidSummary` (`?unpaidOnly=true` returns all cross-date `PENDING`/`PARTIAL` dues with exact-paisa `balanceDue`) / create token & Entry 74 billing |
+| `/api/clinic/queue/[id]` | `PATCH` | `consultations:write` | Update queue status, `chiefComplaint`, `consultationFee`, or payment mode/split |
 | `/api/clinic/medicines` | `GET` | `prescriptions:write` | Search medicine catalog for e-Rx builder |
+| `/api/clinic/h1-audit` | `GET` | `h1_register:read` | Read-only Clinic Schedule H1 audit (`?scope=mine` filters to caller's `medicalCouncilRegNo`) |
 | `/api/clinic/prescriptions` | `POST` | `prescriptions:write` | Save consultation diagnosis, vitals, draft e-Rx |
 | `/api/clinic/prescriptions/[id]` | `GET` | `prescriptions:write` | Fetch single e-Rx by ID |
 | `/api/clinic/prescriptions/[id]/send-to-pharmacy` | `POST` | `prescriptions:write` | Set `pharmacyHandoffStatus = 'PENDING'`, mark consult `COMPLETED` |

@@ -31,15 +31,33 @@ export const PATCH = withPermission(
       updateData.queueStatus = input.queueStatus;
     }
 
-    if (input.paymentMode) {
+    if (input.chiefComplaint !== undefined) {
+      updateData.chiefComplaint = input.chiefComplaint;
+    }
+
+    if (input.consultationFee !== undefined || input.paymentMode !== undefined) {
+      const allowedOpdModes = ["CASH", "UPI", "SPLIT", "CREDIT"] as const;
+      type OpdPaymentMode = (typeof allowedOpdModes)[number];
+      const nextPaymentMode: OpdPaymentMode =
+        input.paymentMode ??
+        (allowedOpdModes.includes(existing.paymentMode as OpdPaymentMode)
+          ? (existing.paymentMode as OpdPaymentMode)
+          : "CASH");
+      const nextFeeRupees = input.consultationFee ?? existing.consultationFee.toFixed(2);
+
       try {
         const billing = calculateOpdConsultationBilling({
-          consultationFeeRupees: existing.consultationFee.toFixed(2),
-          paymentMode: input.paymentMode,
-          cashAmountRupees: input.cashAmount,
-          upiAmountRupees: input.upiAmount,
+          consultationFeeRupees: nextFeeRupees,
+          paymentMode: nextPaymentMode,
+          cashAmountRupees:
+            input.cashAmount ??
+            (nextPaymentMode === "SPLIT" ? existing.cashAmount.toFixed(2) : undefined),
+          upiAmountRupees:
+            input.upiAmount ??
+            (nextPaymentMode === "SPLIT" ? existing.upiAmount.toFixed(2) : undefined),
         });
-        updateData.paymentMode = input.paymentMode;
+        updateData.consultationFee = new Prisma.Decimal(paiseToRupees(billing.consultationFeePaise));
+        updateData.paymentMode = nextPaymentMode;
         updateData.paymentStatus = billing.paymentStatus;
         updateData.cashAmount = new Prisma.Decimal(paiseToRupees(billing.cashPaise));
         updateData.upiAmount = new Prisma.Decimal(paiseToRupees(billing.upiPaise));

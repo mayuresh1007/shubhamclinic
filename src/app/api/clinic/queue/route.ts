@@ -1,8 +1,8 @@
-import { Prisma, UserRole } from "@prisma/client";
+import { PaymentStatus, Prisma, QueueStatus, UserRole } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { DomainError, withPermission } from "@/lib/auth/api-guard";
-import { paiseToRupees } from "@/lib/domain/billing-math";
+import { paiseToRupees, rupeesToPaise } from "@/lib/domain/billing-math";
 import {
   formatSequentialDocNumber,
   getIndianFiscalYear,
@@ -18,13 +18,87 @@ function getUtcDayBounds(dateStr?: string | null) {
   return { start, end };
 }
 
+function computeBalancePaise(row: {
+  consultationFee: Prisma.Decimal;
+  cashAmount: Prisma.Decimal;
+  upiAmount: Prisma.Decimal;
+}): bigint {
+  const fee = rupeesToPaise(row.consultationFee.toFixed(2));
+  const paid =
+    rupeesToPaise(row.cashAmount.toFixed(2)) +
+    rupeesToPaise(row.upiAmount.toFixed(2));
+  return fee > paid ? fee - paid : 0n;
+}
+
 export const GET = withPermission(
   "consultations:write",
   async ({ session, tenantScope }, request: Request) => {
     const { searchParams } = new URL(request.url);
+    const unpaidOnly = searchParams.get("unpaidOnly") === "true";
+
+    if (unpaidOnly) {
+      const unpaidRows = await prisma.consultation.findMany({
+        where: tenantScope({
+          paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.PARTIAL] },
+          queueStatus: { not: QueueStatus.CANCELLED },
+        }),
+        orderBy: [{ visitDate: "desc" }, { createdAt: "desc" }],
+        take: 100,
+        include: {
+          patient: {
+            select: {
+              id: true,
+              uhid: true,
+              fullName: true,
+              age: true,
+              gender: true,
+              phone: true,
+              relationLabel: true,
+              allergies: true,
+              chronicConditions: true,
+            },
+          },
+          doctor: {
+            select: {
+              id: true,
+              fullName: true,
+              doctorQualification: true,
+              medicalCouncilRegNo: true,
+            },
+          },
+          prescription: {
+            select: {
+              id: true,
+              prescriptionNumber: true,
+              pharmacyHandoffStatus: true,
+              status: true,
+            },
+          },
+        },
+      });
+
+      let totalPendingPaise = 0n;
+      const unpaidConsultations = unpaidRows.map((row) => {
+        const balancePaise = computeBalancePaise(row);
+        totalPendingPaise += balancePaise;
+        return {
+          ...row,
+          balanceDue: paiseToRupees(balancePaise),
+        };
+      });
+
+      return NextResponse.json({
+        consultations: unpaidConsultations,
+        unpaidSummary: {
+          count: unpaidConsultations.length,
+          totalPendingRupees: paiseToRupees(totalPendingPaise),
+        },
+      });
+    }
+
     const { start, end } = getUtcDayBounds(searchParams.get("date"));
 
-    const [consultations, doctors, tenant] = await Promise.all([
+    const [consultations, doctors, tenant, unpaidAggRows] = await Promise.all([
       prisma.consultation.findMany({
         where: tenantScope({
           visitDate: { gte: start, lte: end },
@@ -81,7 +155,23 @@ export const GET = withPermission(
           currentFiscalYear: true,
         },
       }),
+      prisma.consultation.findMany({
+        where: tenantScope({
+          paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.PARTIAL] },
+          queueStatus: { not: QueueStatus.CANCELLED },
+        }),
+        select: {
+          consultationFee: true,
+          cashAmount: true,
+          upiAmount: true,
+        },
+      }),
     ]);
+
+    let totalPendingPaise = 0n;
+    for (const row of unpaidAggRows) {
+      totalPendingPaise += computeBalancePaise(row);
+    }
 
     const orderedDoctors = [...doctors].sort((a, b) => {
       const aIsDefault = a.fullName.toLowerCase().includes("shubham") ? 0 : 1;
@@ -90,7 +180,15 @@ export const GET = withPermission(
       return a.fullName.localeCompare(b.fullName);
     });
 
-    return NextResponse.json({ consultations, doctors: orderedDoctors, tenant });
+    return NextResponse.json({
+      consultations,
+      doctors: orderedDoctors,
+      tenant,
+      unpaidSummary: {
+        count: unpaidAggRows.length,
+        totalPendingRupees: paiseToRupees(totalPendingPaise),
+      },
+    });
   },
 );
 
@@ -187,7 +285,7 @@ export const POST = withPermission(
           doctorId: doctor.id,
           tokenNumber,
           queueType: input.queueType,
-          queueStatus: "WAITING",
+          queueStatus: input.queueStatus ?? "WAITING",
           scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
           chiefComplaint: input.chiefComplaint,
           vitalsJson: input.vitals ? (input.vitals as Prisma.InputJsonValue) : Prisma.JsonNull,
@@ -216,6 +314,7 @@ export const POST = withPermission(
             receiptNumber,
             tokenNumber,
             queueType: input.queueType,
+            queueStatus: created.queueStatus,
             gstExemptEntry74: true,
             fee: paiseToRupees(billing.consultationFeePaise),
             cash: paiseToRupees(billing.cashPaise),

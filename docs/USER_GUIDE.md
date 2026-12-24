@@ -12,7 +12,8 @@
 - **Development mode:** `npm run dev` (includes one-click demo quick-fill buttons on `/login`)
 - **Production mode:** `npm run build` followed by `npm run start`
 - **Seed demo store & users:** `npm run db:seed`
-- **In-App Guided Tour (Step-by-Step Onboarding):** On your first visit to any screen (`/clinic`, `/clinic/erx/[id]`, `/pharmacy`, `/pharmacy/grn`, `/pharmacy/alerts`, or `/pharmacy/h1-register`), an interactive **Step 1 → Next → Finish Tour** spotlight guide launches automatically tailored to your role. You can relaunch it anytime from the **Guided Tour** button in the top navigation bar.
+- **In-App Guided Tour (Step-by-Step Onboarding):** On your first visit to any screen (`/clinic`, `/clinic/erx/[id]`, `/clinic/h1-audit`, `/pharmacy`, `/pharmacy/grn`, `/pharmacy/alerts`, or `/pharmacy/h1-register`), an interactive **Step 1 → Next → Finish Tour** spotlight guide launches automatically tailored to your role. You can relaunch it anytime from the **Guided Tour** button in the top navigation bar.
+- **Separated Clinic & Medical Store Portals (Hardened Modular Monolith):** Clinic and Medical Store now have dedicated navigation shells (`ClinicNav` and `PharmacyNav`), separate portals on `/` and `/login`, and optional subdomain isolation via `CLINIC_HOSTS` / `PHARMACY_HOSTS`. In default single-host mode, only **`OWNER`** sees a subtle workspace switcher button on the far right (`Medical Store →` / `Clinic OPD →`).
 
 ### Staff Accounts (`prisma/seed.ts`)
 
@@ -20,8 +21,8 @@ Open `/login` and sign in using the accounts below (note: `mayuresh@shivalay.in`
 
 | Role                                | Name                              | Email                            | Default Home            | Top Nav Tabs Visible                                        |
 | :---------------------------------- | :-------------------------------- | :------------------------------- | :---------------------- | :---------------------------------------------------------- |
-| **`OWNER`** _(default on `/login`)_ | Mayuresh                          | `mayuresh@shivalay.in`           | `/clinic`               | `Clinic OPD`, `Pharmacy POS`, `Purchase GRN`, `Stock Alerts`, `H1 Register` |
-| **`DOCTOR`**                        | Dr. Shubham (`BAMS`, `8855420665`) | `shubham@shivalay.in`            | `/clinic`               | `Clinic OPD`, `H1 Register`                                                 |
+| **`OWNER`** _(default on `/login`)_ | Mayuresh                          | `mayuresh@shivalay.in`           | `/clinic`               | Clinic: `Clinic OPD`, `H1 Audit` (+ `Medical Store →` switch); Pharmacy: `Pharmacy POS`, `Purchase GRN`, `Stock Alerts`, `H1 Register` (+ `Clinic OPD →` switch) |
+| **`DOCTOR`**                        | Dr. Shubham (`BAMS`, `8855420665`) | `shubham@shivalay.in`            | `/clinic`               | `Clinic OPD`, `H1 Audit` (`/clinic/h1-audit`)                               |
 | **`RECEPTIONIST`**                  | Sneha Joshi                       | `reception@aarogyacare.example`  | `/clinic`               | `Clinic OPD`                                                                |
 | **`PHARMACIST`**                    | Vikram Patil                      | `pharmacist@aarogyacare.example` | `/pharmacy`             | `Pharmacy POS`, `Stock Alerts`, `H1 Register`                               |
 | **`INVENTORY_MANAGER`**             | Mahesh Shinde                     | `inventory@aarogyacare.example`  | `/pharmacy/grn`         | `Purchase GRN`, `Stock Alerts`, `H1 Register`                               |
@@ -53,19 +54,19 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 
 #### What a Doctor Can & Cannot Do
 
-- **Allowed:** Search patients/families, register patients with DPDP consent, issue/manage OPD tokens (`WAITING` → `IN_CONSULTATION` → `COMPLETED`), open **Smart e-Rx Builder** (`/clinic/erx/[consultationId]`), print A4/A5 prescriptions, push prescriptions to Pharmacy (`pharmacyHandoffStatus = 'PENDING'`), and view the **H1 Register** (`/pharmacy/h1-register`).
+- **Allowed:** Search patients/families, register patients with DPDP consent, issue/manage OPD tokens (`WAITING` → `IN_CONSULTATION` → `COMPLETED`), open **Smart e-Rx Builder** (`/clinic/erx/[consultationId]`), print A4/A5 prescriptions, push prescriptions to Pharmacy (`pharmacyHandoffStatus = 'PENDING'`), and view the read-only **H1 Audit** (`/clinic/h1-audit`, with **All Clinic** / **My Prescriptions Only** filter).
 - **Restricted (`403`):** Cannot operate the Pharmacy POS billing counter (`/pharmacy`), cannot post Purchase GRNs (`/pharmacy/grn`), and cannot view distributor purchase rates or store profit margins.
 
 #### Doctor Daily Workflow (Step by Step)
 
-1. **Review Today’s OPD Token Queue (`/clinic`):**
-   - Look at **Today’s Token Queue** on the right side of `/clinic`.
-   - Use the status filter pills (`All`, `WAITING`, `IN CONSULTATION`, `COMPLETED`) to view waiting patients.
-   - Each card shows `#TokenNumber`, patient name, `OPD/26-27/xxxxx`, chief complaint, payment mode, and `Rx Handoff` status (`DRAFT`, `PENDING`, or `DISPENSED`).
+1. **One-Doctor Direct Start (`/clinic` — No Receptionist Required):**
+   - **Returning patient:** Search by 10-digit mobile, UHID, or name and click **`Consult Now`** on the patient card — starts the visit directly in `IN_CONSULTATION` (default doctor `Dr. Shubham`, default fee `₹100.00` marked `Fee Pending` until collected) and opens `/clinic/erx/[consultationId]`.
+   - **New patient:** Click **`Register Patient`**, fill patient details + optional chief complaint + **DPDP Consent**, and click **`Register & Start Consult`** (or **`Save Patient Only`** to add a family member without opening a visit).
+   - The classic **Manual Token / Advance Receipt** card stays collapsed by default for `DOCTOR` / `OWNER` (click **`Show Form`** if ever issuing an advance token).
 
-2. **Call Patient & Start Consultation:**
-   - Click **Start Consult** on a `WAITING` token to move it to `IN_CONSULTATION`.
-   - Click **e-Rx Builder** on that patient’s card to open `/clinic/erx/[consultationId]`.
+2. **Collect Fee, View Unpaid Dues & Review Today’s Visits:**
+   - Inside **Smart e-Rx Builder**, use the **Consultation Fee & Entry 74 Receipt** card to edit **Chief Complaint**, **Fee (₹)**, and **Payment Mode** (`Cash`, `UPI`, `Cash + UPI Split`, or `Pending / Credit`), click **`Save Fee / Collect`** (also auto-saved when clicking **`Save Draft e-Rx`** / **`Send to Pharmacy`**), and click **`Print Receipt`** (`/clinic/receipts/[id]`).
+   - On `/clinic`, **Today’s Visits** shows status filter pills (`All`, `WAITING`, `IN CONSULTATION`, `COMPLETED`), an amber **`Fee Pending`** badge on unpaid visits, and an **`Unpaid Patients`** button with a live cross-date count badge. Click **`Unpaid Patients`** to view **all pending/partial dues across every date**, filter by name/mobile/UHID/receipt, collect via 1-click **`Paid Cash`** / **`Paid UPI`**, or click **`Open Visit`** for split payment.
 
 3. **Check Allergy & Chronic Condition Alerts:**
    - At the top of the **Smart e-Rx Builder**, review the patient banner before prescribing:
@@ -87,14 +88,10 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
      4. _Type 2 DM + Hypertension Follow-up_
    - Or type a custom **Clinical Diagnosis**, **Advice / Clinical Notes**, and **Follow-up Date**.
 
-6. **Build Multilingual Medicines List:**
+6. **Build Multilingual Medicines List (Form-Aware for Tablets, Syrups, Drops, Creams & More):**
    - Select the patient’s preferred instruction language at the top-right of **Medicines & Dosage Instructions**: **`English` (`EN`)**, **`मराठी` (`MR`)**, or **`हिन्दी` (`HI`)**.
-   - Search medicines by brand or salt, then pick:
-     - **Dosage Pattern:** `1-0-0`, `0-0-1`, `1-0-1`, `1-1-1`, `1-1-1-1`, or `SOS`
-     - **Meal Timing:** `AFTER_FOOD`, `BEFORE_FOOD`, `EMPTY_STOMACH`, or `AT_BEDTIME`
-     - **Duration (days)** and integer **Qty Units** (auto-estimated from pattern × days, editable for exact tablet count)
-     - Optional **Custom Note** (e.g., `"Take if temp > 100°F"`).
-   - Every item generates synchronized English, Marathi, and Hindi instructions.
+   - Search medicines by brand or salt (or type a custom name). Selecting a catalog medicine auto-selects its **Medicine Form** (`Tablet`, `Capsule`, `Syrup`, `Suspension`, `Drops`, `Cream`, `Ointment`, `Gel`, `Inhaler`, `Spray`, `Sachet`, `Injection`, etc.), updates **Dose per Intake** (`5 ml`, `10 ml`, `2 drops`, `1 tab`, `2 puffs`, etc.), updates **Site / Application Timing** (`After Food` / `In Both Eyes` / `In Both Nostrils` / `On Affected Area`), and defaults bottle/tube forms to **`1`** pack instead of multiplying by days.
+   - Pick **Frequency Pattern** (`1-0-0`, `0-0-1`, `1-0-1`, `1-1-1`, `1-1-1-1`, or `SOS`), **Duration (days)**, **Qty**, and optional **Extra Line Note**. Every line generates synchronized English, Marathi, and Hindi instructions.
 
 7. **Save, Print & Hand Off to Pharmacy:**
    - Click **Save Draft e-Rx** to save `RX/26-27/xxxxx` as `DRAFT` while still examining the patient.
@@ -106,7 +103,7 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
      - Makes the prescription appear immediately on the Pharmacist’s `/pharmacy` counter.
 
 8. **Verify Schedule H1 Dispensations (Optional Audit):**
-   - Visit **H1 Register** (`/pharmacy/h1-register`) to inspect which Schedule H1 medicines were dispensed under your registration number.
+   - Visit **H1 Audit** (`/clinic/h1-audit`) inside the Clinic workspace to inspect which Schedule H1 medicines were dispensed under your registration number (**My Prescriptions Only** toggle available).
 
 ---
 
@@ -126,12 +123,13 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
    - Multiple family members sharing the same phone number (e.g., `Aarav Mehta — Self` and `Kavya Mehta — Spouse`) appear together so you can pick the right person without creating duplicate mobile profiles.
    - Click the matching patient card to select them.
 
-2. **Register a New Patient or Family Member:**
-   - Click **New Patient Registration**.
-   - Fill **Full Name**, **Age**, **Gender** (`MALE`, `FEMALE`, `OTHER`), **10-digit Indian Mobile**, **Full Address**, and **Relation Label** (`Self`, `Spouse`, `Child`, `Parent`, etc.).
+2. **Register a New Patient (Optional Mobile) or Attach a Family Member:**
+   - Click **Register Patient** (or click **`+ Family`** directly on any existing patient card to pre-fill that family's mobile & address and link them via `familyGroupId`!).
+   - Fill **Full Name**, **Age**, **Gender** (`MALE`, `FEMALE`, `OTHER`), **Full Address**, and **Family Relation** dropdown (`Self`, `Spouse`, `Son`, `Daughter`, `Father`, `Mother`, `Sibling`, `Grandparent`, `Grandchild`, `Relative`, `Other`).
+   - Enter a **10-digit Indian Mobile**, OR check **`No mobile number (patient can still be searched later by UHID or Name)`** if the patient has no phone (works for linked family members too!).
    - Enter any reported **Allergies** and **Chronic Conditions** (comma-separated) so the Doctor sees immediate safety warnings.
-   - Confirm the **DPDP Consent** checkbox (`consentGivenAt` timestamp + `DPDP-v1` is required by law and logged to `audit_logs` with a masked phone number).
-   - Submit to create the sequential **UHID**.
+   - Confirm the **DPDP Consent** checkbox (`consentGivenAt` timestamp + `DPDP-v1` is required by law and logged to `audit_logs` with a masked phone number or `"NONE"`).
+   - Submit to create the sequential **UHID**. Click **`Family`** on any linked patient card to view that entire household together.
 
 3. **Issue Walk-In or Appointment Token + Collect Entry 74 Fee:**
    - Select **Consulting Doctor** (defaults to **Dr. Shubham**), **Visit Type** (`Walk-in Token` or `Scheduled Appointment`), and enter **Chief Complaint**.
@@ -285,7 +283,7 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 | Smart e-Rx Builder & Send to Pharmacy               |   Yes   |   Yes    |       No       |      No      |         No          |      No      |
 | Pharmacy POS Counter & Rule 65 Print                |   Yes   |    No    |       No       |     Yes      |         No          |      No      |
 | Schedule H1 Register Capture (`write`)              |   Yes   |    No    |       No       |     Yes      |         No          |      No      |
-| Schedule H1 Register Read (`/pharmacy/h1-register`) |   Yes   |   Yes    |       No       |     Yes      |         Yes         |     Yes      |
+| Schedule H1 Register Read (`/clinic/h1-audit` / `/pharmacy/h1-register`) |   Yes   |   Yes    |       No       |     Yes      |         Yes         |     Yes      |
 | Purchase GRN Stock Intake                           |   Yes   |    No    |       No       |      No      |         Yes         |      No      |
 | View Wholesale Purchase Rates / Costs               | **Yes** |    No    |       No       |      No      |         No          |      No      |
 | GST Reports & Audit Logs (`API`)                    |   Yes   |    No    |       No       |      No      |         No          |     Yes      |

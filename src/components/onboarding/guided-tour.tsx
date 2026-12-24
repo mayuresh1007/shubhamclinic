@@ -15,6 +15,7 @@ export interface TourStep {
 }
 
 function getSectionKey(pathname: string): string {
+  if (pathname.startsWith("/clinic/h1-audit")) return "clinic-h1";
   if (pathname.startsWith("/clinic/erx/")) return "clinic-erx";
   if (pathname.startsWith("/clinic")) return "clinic-opd";
   if (pathname.startsWith("/pharmacy/grn")) return "pharmacy-grn";
@@ -38,17 +39,24 @@ function getTourSteps(section: string, role: UserRole): TourStep[] {
       {
         id: "opd-register",
         target: "opd-register",
-        title: "Step 2: Register New Patient (DPDP Consent)",
+        title: "Step 2: Quick Register & Start Consult (DPDP Consent)",
         description:
-          "Click 'Register Patient' to add a new patient or family member, capture allergies/chronic conditions, and record mandatory DPDP consent timestamp.",
+          role === "DOCTOR" || role === "OWNER"
+            ? "Click 'Register Patient', fill patient details with DPDP consent, and click 'Register & Start Consult' to jump straight into the e-Rx Builder — or click 'Consult Now' on any returning patient card."
+            : "Click 'Register Patient' to add a new patient or family member, capture allergies/chronic conditions, and record mandatory DPDP consent timestamp.",
         tryHint: "Mobile numbers are masked automatically in compliance audit logs.",
       },
       {
         id: "opd-token-form",
         target: "opd-token-form",
-        title: "Step 3: Issue OPD Token & Entry 74 Receipt",
+        title:
+          role === "DOCTOR" || role === "OWNER"
+            ? "Step 3: Optional Manual Token / Advance Receipt"
+            : "Step 3: Issue OPD Token & Entry 74 Receipt",
         description:
-          "Select a patient on the left, pick Consulting Doctor, Visit Type, Chief Complaint, and collect the GST-exempt (Entry 74) consultation fee via Cash, UPI, or Split.",
+          role === "DOCTOR" || role === "OWNER"
+            ? "In single-doctor mode this card stays collapsed — fees (default ₹100.00) and Entry 74 receipts are handled right inside the e-Rx Builder. Expand only if issuing an advance token."
+            : "Select a patient on the left, pick Consulting Doctor, Visit Type, Chief Complaint, and collect the GST-exempt (Entry 74) consultation fee via Cash, UPI, or Split.",
         tryHint: "For Cash + UPI Split, Cash + UPI must equal the exact consultation fee.",
       },
       {
@@ -194,6 +202,19 @@ function getTourSteps(section: string, role: UserRole): TourStep[] {
         description:
           "Review expired stock still sitting on shelves and near-expiry batches with exact rack locations.",
         tryHint: "Expired batches are hard-blocked at POS checkout automatically.",
+      },
+    ];
+  }
+
+  if (section === "clinic-h1") {
+    return [
+      {
+        id: "clinic-h1-table",
+        target: "clinic-h1-table",
+        title: "Step 1: Audit Schedule H1 Dispensations",
+        description:
+          "Read-only ledger showing every Schedule H1 medicine dispensed under your clinic tenant, including patient snapshots, prescriber registration number, batch, and units dispensed.",
+        tryHint: "Use 'My Prescriptions Only' to filter strictly to your medical council registration number.",
       },
     ];
   }

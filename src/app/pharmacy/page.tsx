@@ -1,11 +1,15 @@
 import { redirect } from "next/navigation";
 import { hasPermission } from "@/lib/auth/rbac";
+import { getRequestAppSurface } from "@/lib/auth/request-surface";
 import { getVerifiedServerSession } from "@/lib/auth/server-session";
-import { ClinicNav } from "@/components/clinic/clinic-nav";
+import { PharmacyNav } from "@/components/pharmacy/pharmacy-nav";
 import { PosWorkspace } from "@/components/pharmacy/pos-workspace";
 
 export default async function PharmacyPosPage() {
-  const session = await getVerifiedServerSession();
+  const [surface, session] = await Promise.all([
+    getRequestAppSurface(),
+    getVerifiedServerSession(),
+  ]);
   if (!session) {
     redirect("/login");
   }
@@ -13,7 +17,11 @@ export default async function PharmacyPosPage() {
   if (!hasPermission(session.role, "pos:bill")) {
     return (
       <div className="min-h-screen bg-slate-50">
-        <ClinicNav fullName={session.fullName} role={session.role} />
+        <PharmacyNav
+          fullName={session.fullName}
+          role={session.role}
+          showCrossAppSwitch={surface === "COMBINED"}
+        />
         <main className="mx-auto max-w-xl px-6 py-16">
           <div className="rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm">
             <h1 className="text-lg font-semibold text-red-700">Access Restricted (403)</h1>
@@ -29,7 +37,11 @@ export default async function PharmacyPosPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <ClinicNav fullName={session.fullName} role={session.role} />
+      <PharmacyNav
+        fullName={session.fullName}
+        role={session.role}
+        showCrossAppSwitch={surface === "COMBINED"}
+      />
       <PosWorkspace />
     </div>
   );

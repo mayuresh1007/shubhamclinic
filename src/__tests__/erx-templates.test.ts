@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   DIAGNOSIS_TEMPLATES,
   buildAllLanguageInstructions,
+  estimateDefaultQtyUnits,
   formatDosageInstruction,
+  getDosePresetConfig,
 } from "@/lib/domain/erx-templates";
 import { patientRegistrationSchema, savePrescriptionSchema } from "@/lib/validation/clinic";
 
@@ -52,6 +54,54 @@ describe("Smart e-Rx templates, multilingual dosage & DPDP registration validati
       dpdpConsentAccepted: true,
     });
     expect(good.success).toBe(true);
+  });
+
+  it("formats syrup, eye drops, and topical dosage instructions across EN/MR/HI and pack counts", () => {
+    const syrup = buildAllLanguageInstructions("1-1-1", "AFTER_FOOD", 5, {
+      dosageForm: "SYRUP",
+      doseAmount: "5 ml",
+    });
+    expect(syrup.EN).toBe("5 ml Morning, Afternoon & Night (1-1-1) after food for 5 days");
+    expect(syrup.MR).toContain("5 ml");
+    expect(syrup.MR).not.toContain("गोळी");
+    expect(syrup.HI).toContain("5 ml");
+    expect(syrup.HI).not.toContain("गोली");
+    expect(estimateDefaultQtyUnits("1-1-1", 5, "SYRUP")).toBe(1);
+
+    const drops = buildAllLanguageInstructions("1-1-1-1", "BOTH_EYES", 7, {
+      dosageForm: "DROPS",
+      doseAmount: "2 drops",
+    });
+    expect(drops.EN).toBe("2 drops 4 times daily (6-hourly) in both eyes for 7 days");
+    expect(drops.MR).toContain("२ थेंब");
+    expect(drops.MR).toContain("दोन्ही डोळ्यांत");
+    expect(drops.HI).toContain("2 बूंदें");
+    expect(drops.HI).toContain("दोनों आँखों में");
+    expect(estimateDefaultQtyUnits("1-1-1-1", 7, "DROPS")).toBe(1);
+
+    expect(getDosePresetConfig("TABLET").isPackCountForm).toBe(false);
+    expect(estimateDefaultQtyUnits("1-0-1", 5, "TABLET")).toBe(10);
+
+    const parsedDrop = savePrescriptionSchema.safeParse({
+      consultationId: "con_drop",
+      diagnosis: "Acute Conjunctivitis",
+      instructionLanguage: "EN",
+      items: [
+        {
+          medicineName: "Moxifloxacin Eye Drops",
+          dosageForm: "DROPS",
+          doseAmount: "2 drops",
+          pattern: "1-1-1-1",
+          mealTiming: "BOTH_EYES",
+          durationDays: 7,
+          qtyUnits: 1,
+          instructionEn: drops.EN,
+          instructionMr: drops.MR,
+          instructionHi: drops.HI,
+        },
+      ],
+    });
+    expect(parsedDrop.success).toBe(true);
   });
 
   it("validates e-Rx payload with vitals and multilingual instructions", () => {

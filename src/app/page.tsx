@@ -1,120 +1,105 @@
 import Link from "next/link";
-import { ShieldCheck, Database, Pill, ClipboardList, ArrowRight } from "lucide-react";
+import { redirect } from "next/navigation";
+import { ArrowRight, Pill, ShieldCheck, Stethoscope } from "lucide-react";
+import { getRequestAppSurface } from "@/lib/auth/request-surface";
+import { getVerifiedServerSession } from "@/lib/auth/server-session";
+import { defaultRouteForRole, isRoleAllowedOnSurface } from "@/lib/domain/app-surface";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-const CORE_TABLES = [
-  "tenants",
-  "users",
-  "patients",
-  "consultations",
-  "prescriptions",
-  "distributors",
-  "medicines",
-  "inventory_batches",
-  "purchase_invoices",
-  "purchase_invoice_items",
-  "sales_invoices",
-  "sales_invoice_items",
-  "schedule_h1_register",
-  "audit_logs",
-] as const;
+export default async function HomePage() {
+  const [surface, session] = await Promise.all([
+    getRequestAppSurface(),
+    getVerifiedServerSession(),
+  ]);
 
-export default function HomePage() {
+  if (session && isRoleAllowedOnSurface(session.role, surface)) {
+    redirect(defaultRouteForRole(session.role, surface));
+  }
+
+  if (surface === "CLINIC" || surface === "PHARMACY") {
+    redirect("/login");
+  }
+
   return (
-    <main className="mx-auto max-w-5xl px-6 py-12">
-      <header className="mb-10 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge>Next.js App Router</Badge>
-          <Badge variant="secondary">Prisma 6 + PostgreSQL</Badge>
-          <Badge variant="warning">Rule 65 &amp; Schedule H1 Ready</Badge>
-        </div>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-900">
-          Clinic &amp; Medical Store Management Software
-        </h1>
-        <p className="max-w-2xl text-slate-600">
-          Multi-tenant foundation initialized with strict TypeScript, integer base-unit stock math,
-          exact-paisa GST calculation, FEFO batch guards, RBAC, and append-only compliance logs.
-        </p>
-        <div className="mt-2 flex flex-wrap gap-3">
-          <Link
-            href="/clinic"
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800"
-          >
-            <span>Open Clinic OPD &amp; e-Rx</span>
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-          <Link
-            href="/pharmacy"
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800"
-          >
-            <span>Open Pharmacy POS</span>
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-          <Link
-            href="/pharmacy/grn"
-            className="inline-flex h-10 items-center rounded-md border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50"
-          >
-            Purchase GRN
-          </Link>
-          <Link
-            href="/login"
-            className="inline-flex h-10 items-center rounded-md border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50"
-          >
-            Staff Sign In
-          </Link>
-        </div>
-      </header>
-
-      <section className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <Database className="mb-1 h-5 w-5 text-teal-700" />
-            <CardTitle className="text-2xl">14</CardTitle>
-            <CardDescription>Core multi-tenant tables</CardDescription>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <ShieldCheck className="mb-1 h-5 w-5 text-teal-700" />
-            <CardTitle className="text-2xl">6</CardTitle>
-            <CardDescription>Server-enforced RBAC roles</CardDescription>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <Pill className="mb-1 h-5 w-5 text-teal-700" />
-            <CardTitle className="text-2xl">50</CardTitle>
-            <CardDescription>Indian medicines seeded</CardDescription>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <ClipboardList className="mb-1 h-5 w-5 text-teal-700" />
-            <CardTitle className="text-2xl">0%</CardTitle>
-            <CardDescription>Float money / stock math</CardDescription>
-          </CardHeader>
-        </Card>
-      </section>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Core Schema Tables</CardTitle>
-          <CardDescription>
-            Every tenant-scoped table is indexed with <code>tenantId</code> first and uses{" "}
-            <code>Decimal(12, 2)</code> money + <code>Int</code> base units.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-2">
-            {CORE_TABLES.map((table) => (
-              <Badge key={table} variant="outline" className="font-mono text-xs">
-                {table}
-              </Badge>
-            ))}
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-6 py-12">
+      <div className="w-full max-w-4xl space-y-8">
+        <header className="space-y-3 text-center">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Badge>Bramhanath Care</Badge>
+            <Badge variant="secondary">Modular Workspaces</Badge>
+            <Badge variant="warning">Rule 65 · Schedule H1 · Entry 74</Badge>
           </div>
-        </CardContent>
-      </Card>
+          <h1 className="text-3xl font-bold tracking-tight text-slate-900">
+            Select Your Workspace
+          </h1>
+          <p className="mx-auto max-w-xl text-sm text-slate-600">
+            Clinic OPD and Medical Store operate as isolated role-based portals over a shared,
+            tenant-scoped PostgreSQL database.
+          </p>
+        </header>
+
+        <section className="grid gap-6 md:grid-cols-2">
+          <Card className="border-teal-200 transition-shadow hover:shadow-md">
+            <CardHeader>
+              <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
+                <Stethoscope className="h-5 w-5" />
+              </div>
+              <CardTitle>Clinic OPD &amp; e-Rx</CardTitle>
+              <CardDescription>
+                For Doctors, Receptionists, and Owners managing outpatient consultations.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <ul className="space-y-1.5 text-sm text-slate-600">
+                <li>• Family profile search &amp; DPDP patient consent</li>
+                <li>• Token queue &amp; Entry 74 GST-exempt receipts</li>
+                <li>• Trilingual (EN / MR / HI) e-Rx &amp; Pharmacy handoff</li>
+                <li>• Read-only Schedule H1 audit view</li>
+              </ul>
+              <Link
+                href="/login?next=%2Fclinic"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800"
+              >
+                <span>Sign In to Clinic</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </CardContent>
+          </Card>
+
+          <Card className="border-slate-300 transition-shadow hover:shadow-md">
+            <CardHeader>
+              <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-slate-900">
+                <Pill className="h-5 w-5" />
+              </div>
+              <CardTitle>Medical Store &amp; Pharmacy</CardTitle>
+              <CardDescription>
+                For Pharmacists, Inventory Managers, Accountants, and Owners.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <ul className="space-y-1.5 text-sm text-slate-600">
+                <li>• Keyboard-first POS (F2 / Enter / F10) &amp; barcode scan</li>
+                <li>• FEFO batch auto-pick &amp; expired stock hard block</li>
+                <li>• Distributor GRN (10+1 free schemes) &amp; stock alerts</li>
+                <li>• Rule 65 GST billing &amp; statutory Schedule H1 register</li>
+              </ul>
+              <Link
+                href="/login?next=%2Fpharmacy"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800"
+              >
+                <span>Sign In to Medical Store</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </CardContent>
+          </Card>
+        </section>
+
+        <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500">
+          <ShieldCheck className="h-4 w-4 text-teal-700" />
+          <span>Multi-tenant isolation, server-side RBAC, and append-only audit logs enforced.</span>
+        </p>
+      </div>
     </main>
   );
 }

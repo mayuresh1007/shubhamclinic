@@ -395,13 +395,24 @@ export const POST = withPermission(
         }
 
         if (linkedRx) {
-          await tx.prescription.update({
-            where: { id: linkedRx.id },
+          // Atomic handoff transition guard prevents double-dispensing the same e-Rx concurrently
+          const transitioned = await tx.prescription.updateMany({
+            where: {
+              id: linkedRx.id,
+              tenantId: session.tenantId,
+              pharmacyHandoffStatus: { in: ["PENDING", "PARTIAL"] },
+            },
             data: {
               pharmacyHandoffStatus: "DISPENSED",
               status: "DISPENSED",
             },
           });
+          if (transitioned.count !== 1) {
+            throw new DomainError(
+              "Prescription is no longer pending dispensation (already dispensed or cancelled).",
+              409,
+            );
+          }
         }
 
         await tx.auditLog.create({

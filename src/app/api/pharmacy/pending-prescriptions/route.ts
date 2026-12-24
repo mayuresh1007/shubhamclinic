@@ -3,17 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { withPermission } from "@/lib/auth/api-guard";
 import { isBatchExpired, selectFefoBatch } from "@/lib/domain/fefo";
-
-interface RxItemJson {
-  medicineId?: string;
-  skuCode?: string;
-  medicineName: string;
-  genericName?: string;
-  pattern?: string;
-  mealTiming?: string;
-  durationDays?: number;
-  qtyUnits: number;
-}
+import { parseRxItemsJson } from "@/lib/validation/rx-handoff";
 
 export const GET = withPermission("pos:bill", async ({ tenantScope }) => {
   const prescriptions = await prisma.prescription.findMany({
@@ -52,12 +42,19 @@ export const GET = withPermission("pos:bill", async ({ tenantScope }) => {
     },
   });
 
-  // Collect medicineIds and medicineNames referenced across pending Rx items
+  // Validate persisted itemsJson through shared Zod contract and collect medicine references
+  const parsedItemsByRx = new Map<string, ReturnType<typeof parseRxItemsJson>>();
   const allMedIds = new Set<string>();
   const allSkuCodes = new Set<string>();
   for (const rx of prescriptions) {
-    const items = Array.isArray(rx.itemsJson) ? (rx.itemsJson as unknown as RxItemJson[]) : [];
-    for (const item of items) {
+    const parsed = parseRxItemsJson(rx.itemsJson);
+    if (parsed.invalidCount > 0) {
+      console.warn(
+        `Skipped ${parsed.invalidCount} malformed Rx item(s) on prescription ${rx.id}.`,
+      );
+    }
+    parsedItemsByRx.set(rx.id, parsed);
+    for (const item of parsed.items) {
       if (item.medicineId) allMedIds.add(item.medicineId);
       if (item.skuCode) allSkuCodes.add(item.skuCode);
     }
@@ -108,7 +105,7 @@ export const GET = withPermission("pos:bill", async ({ tenantScope }) => {
   const today = new Date();
 
   const payload = prescriptions.map((rx) => {
-    const rawItems = Array.isArray(rx.itemsJson) ? (rx.itemsJson as unknown as RxItemJson[]) : [];
+    const rawItems = parsedItemsByRx.get(rx.id)?.items ?? [];
     const resolvedItems = rawItems.map((item) => {
       const med =
         (item.medicineId ? medById.get(item.medicineId) : undefined) ??

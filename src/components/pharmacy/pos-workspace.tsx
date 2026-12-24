@@ -92,7 +92,7 @@ interface PendingPrescription {
     fullName: string;
     age: number;
     gender: string;
-    phone: string;
+    phone: string | null;
     address: string;
     allergies: string[];
   };

@@ -12,7 +12,7 @@ It supports **6 role-based staff accounts (RBAC)** enforced at both the Next.js 
 
 | Role | Who Uses It | Primary Workspace & Capabilities |
 | :--- | :--- | :--- |
-| **`DOCTOR`** | Consulting Physicians (`MBBS`, `MD`, etc.) | Manage OPD consultation queue, review allergy/chronic alerts, record vitals, apply diagnosis templates, build English/Marathi/Hindi e-Prescriptions, print A4/A5 Rx, and send Rx directly to Pharmacy (`PENDING`), plus audit Schedule H1 dispensations (`/clinic`, `/clinic/erx/[consultationId]`). |
+| **`DOCTOR`** | Consulting Physicians (`MBBS`, `MD`, etc.) | Manage OPD consultation queue, review allergy/chronic alerts, record vitals, apply diagnosis templates, build English/Marathi/Hindi e-Prescriptions, print A4/A5 Rx, send Rx directly to Pharmacy (`PENDING`), and audit Schedule H1 dispensations inside the Clinic workspace (`/clinic`, `/clinic/erx/[consultationId]`, `/clinic/h1-audit`). |
 | **`RECEPTIONIST`** | Front-Desk & Billing Staff | Search patient/family profiles by 10-digit mobile number, register new patients with mandatory DPDP consent timestamps, issue walk-in/appointment tokens, collect GST-exempt Entry 74 consultation fees (`CASH`, `UPI`, `SPLIT`, `CREDIT`), and print A4/A5 OPD receipts (`/clinic`). |
 | **`PHARMACIST`** | Counter Pharmacists | High-speed keyboard-first POS (`F2` search/barcode, `Enter` add, `F10` save & print), USB barcode scanning, live pull of pending Clinic OPD e-Rx, FEFO batch auto-selection, hard blocks on expired stock, loose-tablet pro-rata MRP billing, Schedule H1 checkout capture modal, and Rule 65 80mm thermal + A5 GST invoices (`/pharmacy`). |
 | **`INVENTORY_MANAGER`** | Stock & Store Keepers | Enter distributor Purchase GRNs, log `10+1` free-scheme units, separate doctor samples (`isSample`) from GSTR-2B ITC, assign rack locations, and top up base-unit FEFO batch stock—with wholesale purchase costs/margins hidden (`/pharmacy/grn`). |
@@ -74,6 +74,11 @@ APP_URL="http://localhost:3000"
 
 # Optional: override default demo user password used by prisma/seed.ts
 # SEED_DEMO_PASSWORD=""
+
+# Optional: isolate Clinic and Medical Store onto separate hostnames/subdomains
+# Leave unset to keep combined single-host mode (default: http://localhost:3000)
+# CLINIC_HOSTS="clinic.yourdomain.in,clinic.localhost:3000"
+# PHARMACY_HOSTS="medical.yourdomain.in,medical.localhost:3000"
 ```
 
 To generate a secure random `SESSION_SECRET`:
@@ -117,7 +122,7 @@ Open **`http://localhost:3000/login`** in your browser.
 | :--- | :--- | :--- |
 | `OWNER` *(default on `/login`)* | `mayuresh@shivalay.in` | `/clinic` |
 | `DOCTOR` | `shubham@shivalay.in` | `/clinic` |
-| `RECEPTIONIST` | `reception@aarogyacare.example` | `/clinic` |
+| `RECEPTIONIST` *(optional; hidden from `/login` quick-fill for single-doctor mode)* | `reception@aarogyacare.example` | `/clinic` |
 | `PHARMACIST` | `pharmacist@aarogyacare.example` | `/pharmacy` |
 | `INVENTORY_MANAGER` | `inventory@aarogyacare.example` | `/pharmacy/grn` |
 | `ACCOUNTANT` | `accountant@aarogyacare.example` | `/pharmacy/h1-register` |

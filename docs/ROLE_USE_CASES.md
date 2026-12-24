@@ -16,14 +16,17 @@
 
 **Account:** `shubham@shivalay.in` / `shivalay@123` (`Dr. Shubham`, `BAMS`, Reg: `8855420665`) → lands on `/clinic`
 
-### How to Use (Daily Flow)
-1. **Review Queue (`/clinic`):** Filter **Today’s Token Queue** (`All`, `WAITING`, `IN CONSULTATION`, `COMPLETED`). Default consulting doctor on new OPD tokens is **Dr. Shubham**, default fee **`₹100.00`**.
-2. **Start Consultation:** Click **Start Consult** on a waiting patient card, then click **e-Rx Builder** (`/clinic/erx/[consultationId]`).
+### How to Use (Daily Flow — Single-Doctor Mode, No Receptionist Needed)
+1. **Direct Start (`/clinic`):**
+   - **Returning patient:** Search by 10-digit mobile / UHID / name and click **`Consult Now`** — opens `/clinic/erx/[consultationId]` directly (`IN_CONSULTATION`, default doctor `Dr. Shubham`, default fee `₹100.00` marked `Fee Pending`).
+   - **New patient:** Click **`Register Patient`**, fill details + DPDP consent (+ optional Chief Complaint), and click **`Register & Start Consult`** (or **`Save Patient Only`** for family profiles).
+   - **Today’s Visits:** Filter (`All`, `WAITING`, `IN CONSULTATION`, `COMPLETED`); the classic **Manual Token / Advance Receipt** form stays collapsed unless needed.
+2. **Collect Fee & Edit Complaint (Inside e-Rx Builder):** Update **Chief Complaint**, **Fee (₹)**, and **Payment Mode** (`Cash`, `UPI`, `Cash + UPI Split`, `Pending / Credit`), click **`Save Fee / Collect`** (auto-saved on Draft/Send too), and click **`Print Receipt`** (`/clinic/receipts/[id]`).
 3. **Safety Check:** Inspect **red Allergy badges** and **amber Chronic Condition badges** in the top patient banner before prescribing.
 4. **Record Vitals & Diagnosis:** Enter BP, Pulse, Temp (°F), SpO₂ (%), Weight (kg). Pick one of the **4 Quick Templates** (_Acute Viral Fever / URTI_, _Acute Bacterial Pharyngitis_, _Acid Peptic Disease / Gastritis_, _Type 2 DM + Hypertension Follow-up_) or enter a custom diagnosis, clinical advice, and follow-up date.
 5. **Add Medicines (`EN` / `MR` / `HI`):** Pick instruction language (`English`, `मराठी`, `हिन्दी`), search medicines by brand/salt/SKU, select dosage pattern (`1-0-0`, `0-0-1`, `1-0-1`, `1-1-1`, `1-1-1-1`, `SOS`), meal timing, days, integer `qtyUnits`, and optional custom notes.
-6. **Print & Hand Off:** Click **Save Draft e-Rx**, print **A4 / A5** (`/clinic/erx/[consultationId]/print`), and click **Send to Pharmacy** (sets `pharmacyHandoffStatus = 'PENDING'` and marks token `COMPLETED`).
-7. **Compliance Check:** Open **H1 Register** (`/pharmacy/h1-register`) anytime to review Schedule H1 drugs dispensed under your registration number.
+6. **Print & Hand Off:** Click **Save Draft e-Rx**, print **A4 / A5** (`/clinic/erx/[consultationId]/print`), and click **Send to Pharmacy** (sets `pharmacyHandoffStatus = 'PENDING'` and marks visit `COMPLETED`).
+7. **Compliance Check:** Open **H1 Audit** (`/clinic/h1-audit`) anytime to review Schedule H1 drugs dispensed under your registration number (**My Prescriptions Only** filter available).
 
 ### Doctor Use-Case Coverage & Gap Monitor
 
@@ -37,7 +40,7 @@
 | `UC-DOC-06` | Generate trilingual (`EN` / `MR` / `HI`) Rx lines | Search `/api/clinic/medicines` & `buildAllLanguageInstructions` | **Implemented** | **Gap:** Doctor cannot see real-time pharmacy stock (`availableUnits` / Out of Stock badge) while prescribing. |
 | `UC-DOC-07` | Save Draft e-Rx & Print A4/A5 prescription | `POST /api/clinic/prescriptions`, `/clinic/erx/[id]/print` | **Implemented** | Includes clinic header, doctor qualification/reg no., vitals, allergies, and localized instructions. |
 | `UC-DOC-08` | One-click Send to Pharmacy | Click **Send to Pharmacy** → `POST /api/clinic/prescriptions/[id]/send-to-pharmacy` | **Implemented** | Writes audit log `PRESCRIPTION_CREATED`, sets `PENDING`, updates queue `COMPLETED`. |
-| `UC-DOC-09` | Audit Schedule H1 prescriptions dispensed | Open `/pharmacy/h1-register` (`h1_register:read`) | **Implemented** | Read-only chronological ledger. |
+| `UC-DOC-09` | Audit Schedule H1 prescriptions dispensed | Open `/clinic/h1-audit` (`h1_register:read`) | **Implemented** | Read-only Clinic-isolated ledger with **All Clinic** / **My Prescriptions Only** toggle. |
 | `UC-DOC-10` | Longitudinal patient visit & past e-Rx history | Open a patient's historical visits/Rx across previous months | **Not Built Yet** | `Patient._count.consultations` is returned in search, but there is no Patient History drawer/timeline page yet. |
 
 ---
@@ -143,7 +146,7 @@
 | `UC-STF-01` | Receptionist | Mobile family search & multi-member grouping | **Implemented** | Scoped to tenant; shows DPDP date, allergies, chronic conditions. |
 | `UC-STF-02` | Receptionist | Patient registration + DPDP consent timestamp + masked phone audit | **Implemented** | Logs `PATIENT_CREATED` with `maskPhone()`. |
 | `UC-STF-03` | Receptionist | OPD token + Entry 74 receipt billing (`₹100.00` default, `Dr. Shubham` default, `SPLIT` support) & A4/A5 print | **Implemented** | Strictly separates 0% GST consultation receipt from taxable pharmacy sales. |
-| `UC-STF-04` | Receptionist | Settle `CREDIT` / pending OPD payment later or switch payment mode | **Partial** | `PATCH /api/clinic/queue/[id]` already accepts payment updates, **Gap:** OPD queue card UI lacks a "Collect Pending Payment" button/modal. |
+| `UC-STF-04` | Doctor / Staff | Settle `CREDIT` / pending OPD payment later or switch payment mode | **Implemented** | Handled inside `/clinic/erx/[consultationId]` (`Save Fee / Collect` via `PATCH /api/clinic/queue/[id]`); `/clinic` shows **`Fee Pending`** badge on unpaid visits. |
 | `UC-STF-05` | Receptionist | Cancel OPD Token / Mark No-Show (`CANCELLED`) | **Partial** | `QueueStatus.CANCELLED` supported in schema/API, **Gap:** Queue card UI has `Start Consult` & `Mark Completed`, no `Cancel` button yet. |
 | `UC-STF-06` | Accountant | Inspect Schedule H1 Register & linked Rule 65 invoices | **Implemented** | Append-only ledger (`/pharmacy/h1-register` + `/pharmacy/invoices/[id]/print`). |
 | `UC-STF-07` | Accountant | Download GSTR-1 / GSTR-2B / HSN Summary (CSV/JSON) & View `audit_logs` UI | **Not Built Yet** | `reports:gst` and `audit_logs:read` RBAC permissions exist; no `/reports` or `/audit-logs` UI pages yet. |

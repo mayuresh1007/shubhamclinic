@@ -7,10 +7,16 @@ import {
   getSessionCookieOptions,
   signSessionToken,
 } from "@/lib/auth/session";
+import {
+  defaultRouteForRole,
+  isRoleAllowedOnSurface,
+  resolveAppSurfaceFromHost,
+} from "@/lib/domain/app-surface";
 import { loginSchema } from "@/lib/validation/clinic";
 
 export async function POST(request: Request) {
   try {
+    const surface = resolveAppSurfaceFromHost(request.headers.get("host"));
     const body = await request.json();
     const { email, password } = loginSchema.parse(body);
 
@@ -34,6 +40,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
+    if (!isRoleAllowedOnSurface(user.role, surface)) {
+      const otherApp = surface === "CLINIC" ? "Medical Store" : "Clinic";
+      return NextResponse.json(
+        {
+          error: `Role ${user.role} cannot sign in on this portal. Please use the ${otherApp} app.`,
+        },
+        { status: 403 },
+      );
+    }
+
     const token = signSessionToken({
       userId: user.id,
       tenantId: user.tenantId,
@@ -52,6 +68,7 @@ export async function POST(request: Request) {
         doctorQualification: user.doctorQualification,
         medicalCouncilRegNo: user.medicalCouncilRegNo,
       },
+      defaultRoute: defaultRouteForRole(user.role, surface),
     });
 
     response.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions());

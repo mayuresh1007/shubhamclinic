@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { scopeToTenant } from "@/lib/auth/rbac";
+import { hasPermission, scopeToTenant } from "@/lib/auth/rbac";
 import { getVerifiedServerSession } from "@/lib/auth/server-session";
 import { PrintControls } from "@/components/clinic/print-controls";
 import { getClinicDisplayName } from "@/lib/domain/tenant-display";
@@ -14,6 +14,19 @@ export default async function OpdReceiptPrintPage({
   const session = await getVerifiedServerSession();
   if (!session) {
     redirect("/login");
+  }
+  if (!hasPermission(session.role, "consultations:write")) {
+    return (
+      <main className="mx-auto max-w-xl px-6 py-16">
+        <div className="rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm">
+          <h1 className="text-lg font-semibold text-red-700">Access Restricted (403)</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Role <span className="font-mono font-semibold">{session.role}</span> cannot view or
+            print OPD consultation receipts.
+          </p>
+        </div>
+      </main>
+    );
   }
 
   const { id } = await params;
