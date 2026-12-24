@@ -143,7 +143,7 @@ npm run build       # Next.js production build
 ## Free MVP Deployment Options
 
 - **Clinic PC / LAN + Neon Postgres (₹0):** Run `npm run build && npm run start` on the clinic counter PC pointed at Neon Postgres for zero cold starts and direct USB barcode scanner + 80mm thermal printer access.
-- **GitHub + Vercel Hobby + Neon (Free Testing):** Push to a private GitHub repo, connect to Vercel Hobby with `DATABASE_URL`, `SESSION_SECRET`, and `APP_URL`, and set build command to `npx prisma generate && npm run build`. *(Note: Vercel Hobby is restricted to non-commercial/personal testing; use Netlify Free, Render Free + Neon, or a paid tier for commercial clinic rollouts.)*
+- **GitHub + Vercel Hobby + Neon (Free Testing):** Push to a private GitHub repo and connect to Vercel Hobby with `DATABASE_URL`, `SESSION_SECRET`, and `APP_URL`. `vercel.json` automatically runs `npx prisma generate && npm run build` (and `package.json` includes `postinstall: prisma generate`). *(Note: Vercel Hobby is restricted to non-commercial/personal testing; use Netlify Free, Render Free + Neon, or a paid tier for commercial clinic rollouts.)*
 
 ---
 

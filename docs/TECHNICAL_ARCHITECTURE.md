@@ -13,7 +13,7 @@
 - **Testing:** Vitest (`vitest.config.ts`) — note: `package.json` uses a Rollup WASM override (`"rollup": "npm:@rollup/wasm-node@4.71.1"`) for Windows Application Control compatibility
 
 ```text
-vercel.json                 # Pins Vercel Serverless Functions to sin1 (Singapore) matching Neon
+vercel.json                 # Pins Vercel Serverless Functions to sin1 (Singapore) and runs `npx prisma generate && npm run build`
 prisma/
   schema.prisma             # 14 core multi-tenant tables + enums
   seed.ts                   # Demo tenant, 6 RBAC users, 2 distributors, 50 medicines, batches & samples
