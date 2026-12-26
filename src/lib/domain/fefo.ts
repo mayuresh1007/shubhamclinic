@@ -7,6 +7,7 @@ export interface FefoBatchCandidate {
   availableUnits: number;
   isActive: boolean;
   isSample?: boolean;
+  isQuarantined?: boolean;
 }
 
 export class ExpiredBatchError extends Error {
@@ -44,7 +45,12 @@ export function selectFefoBatch<T extends FefoBatchCandidate>(
   today: Date = new Date(),
 ): T | null {
   const eligible = batches.filter(
-    (b) => b.isActive && !b.isSample && b.availableUnits > 0 && !isBatchExpired(b.expiryDate, today),
+    (b) =>
+      b.isActive &&
+      !b.isSample &&
+      !b.isQuarantined &&
+      b.availableUnits > 0 &&
+      !isBatchExpired(b.expiryDate, today),
   );
 
   if (eligible.length === 0) {

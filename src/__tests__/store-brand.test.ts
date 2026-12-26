@@ -11,11 +11,14 @@ describe("single-store dynamic branding & global catalog", () => {
     const defaultBrand = resolveStoreBrand();
     expect(defaultBrand.fullName).toBe(DEFAULT_STORE_FULL_NAME);
     expect(defaultBrand.clinicName).toBe("Bramhanath Care Clinic");
-    expect(defaultBrand.medicalStoreName).toBe("Bramhanath Medical Store");
+    expect(defaultBrand.medicalStoreName).toBe("Bramhanath Medical");
+
+    const alreadyMedicals = resolveStoreBrand("Bramhanath Care Medicals");
+    expect(alreadyMedicals.medicalStoreName).toBe("Bramhanath Care Medicals");
 
     const customBrand = resolveStoreBrand("Shivalay Health Clinic & Medicals");
     expect(customBrand.clinicName).toBe("Shivalay Health Clinic");
-    expect(customBrand.medicalStoreName).toBe("Shivalay Health Medical Store");
+    expect(customBrand.medicalStoreName).toBe("Shivalay Health Medical");
     expect(customBrand.appTitle).toContain("Shivalay Health");
   });
 

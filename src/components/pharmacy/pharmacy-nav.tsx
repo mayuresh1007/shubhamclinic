@@ -7,7 +7,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BellRing,
   ClipboardCheck,
+  ClipboardList,
   Database,
+  FileSpreadsheet,
   LogOut,
   PackagePlus,
   Pill,
@@ -43,6 +45,18 @@ const PHARMACY_NAV_LINKS = [
     roles: ["OWNER", "INVENTORY_MANAGER"] as const,
   },
   {
+    href: "/pharmacy/opening-stock",
+    label: "Opening",
+    icon: FileSpreadsheet,
+    roles: ["OWNER", "INVENTORY_MANAGER"] as const,
+  },
+  {
+    href: "/pharmacy/stock-audit",
+    label: "Audit",
+    icon: ClipboardList,
+    roles: ["OWNER", "INVENTORY_MANAGER"] as const,
+  },
+  {
     href: "/pharmacy/medicines",
     label: "Medicines",
     icon: Database,
@@ -68,7 +82,7 @@ const PHARMACY_NAV_LINKS = [
   },
   {
     href: "/admin/audit-logs",
-    label: "Audit",
+    label: "Logs",
     icon: ClipboardCheck,
     roles: ["OWNER", "ACCOUNTANT"] as const,
   },

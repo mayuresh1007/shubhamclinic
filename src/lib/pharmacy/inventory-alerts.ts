@@ -10,6 +10,7 @@ export interface AlertBatchInput {
   availableUnits: number;
   isActive: boolean;
   isSample: boolean;
+  isQuarantined?: boolean;
   rackLocation: string | null;
 }
 
@@ -76,7 +77,7 @@ const MS_PER_DAY = 86_400_000;
 export function computeSellableUnits(
   batches: readonly Pick<
     AlertBatchInput,
-    "availableUnits" | "isActive" | "isSample" | "expiryDate"
+    "availableUnits" | "isActive" | "isSample" | "isQuarantined" | "expiryDate"
   >[],
   today: Date = new Date(),
 ): number {
@@ -84,6 +85,7 @@ export function computeSellableUnits(
     if (
       batch.isActive &&
       !batch.isSample &&
+      !batch.isQuarantined &&
       batch.availableUnits > 0 &&
       !isBatchExpired(batch.expiryDate, today)
     ) {
@@ -134,6 +136,7 @@ export function evaluateInventoryAlerts(
         (b) =>
           b.isActive &&
           !b.isSample &&
+          !b.isQuarantined &&
           b.availableUnits > 0 &&
           !isBatchExpired(b.expiryDate, today),
       )

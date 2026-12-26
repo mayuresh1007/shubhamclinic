@@ -21,12 +21,12 @@ Open `/login` and sign in using the accounts below (note: `mayuresh@shivalay.in`
 
 | Role                                | Name                              | Email                            | Default Home            | Top Nav Tabs Visible                                        |
 | :---------------------------------- | :-------------------------------- | :------------------------------- | :---------------------- | :---------------------------------------------------------- |
-| **`OWNER`** *(default on `/login`)* | Mayuresh | `mayuresh@shivalay.in` | `/clinic` | Clinic: `Clinic OPD`, `H1 Audit`, `Setup` (+ `Medical Store →`); Pharmacy: `Pharmacy POS`, `GRN`, `Medicines`, `Alerts`, `H1`, `Staff`, `Audit`, `Setup` (+ `Clinic OPD →`) |
+| **`OWNER`** *(default on `/login`)* | Mayuresh | `mayuresh@shivalay.in` | `/clinic` | Clinic: `Clinic OPD`, `H1 Audit`, `Setup` (+ `Medical Store →`); Pharmacy: `Pharmacy POS`, `GRN`, `Opening`, `Audit`, `Medicines`, `Alerts`, `H1`, `Staff`, `Logs`, `Setup` (+ `Clinic OPD →`) |
 | **`DOCTOR`**                        | Dr. Shubham (`BAMS`, `8855420665`) | `shubham@shivalay.in`            | `/clinic`               | `Clinic OPD`, `H1 Audit` (`/clinic/h1-audit`)                               |
 | **`RECEPTIONIST`**                  | Sneha Joshi                       | `reception@aarogyacare.example`  | `/clinic`               | `Clinic OPD`                                                                |
 | **`PHARMACIST`**                    | Vikram Patil                      | `pharmacist@aarogyacare.example` | `/pharmacy`             | `Pharmacy POS`, `Stock Alerts`, `H1 Register`                               |
-| **`INVENTORY_MANAGER`**             | Mahesh Shinde                     | `inventory@aarogyacare.example`  | `/pharmacy/grn`         | `GRN`, `Medicines`, `Alerts`, `H1`                                          |
-| **`ACCOUNTANT`**                    | Priya Nair                        | `accountant@aarogyacare.example` | `/pharmacy/h1-register` | `Alerts`, `H1`, `Audit`                                                     |
+| **`INVENTORY_MANAGER`**             | Mahesh Shinde                     | `inventory@aarogyacare.example`  | `/pharmacy/grn`         | `GRN`, `Opening`, `Audit`, `Medicines`, `Alerts`, `H1`                      |
+| **`ACCOUNTANT`**                    | Priya Nair                        | `accountant@aarogyacare.example` | `/pharmacy/h1-register` | `Alerts`, `H1`, `Logs`                                                      |
 
 ---
 
@@ -229,10 +229,10 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
    - Click **Post GRN & Update Batch Stock**.
    - Generates sequential `GRN/26-27/xxxxx`, increments or creates `inventory_batches` with `paidUnits + freeUnits`, computes `landedUnitCost` internally, refreshes the **Stock Alerts** count, and records `GRN_POSTED` in `audit_logs`.
 
-4. **Monitor Low-Stock & Expiry Alerts (`/pharmacy/alerts`):**
-   - Look at the **`Stock Alerts`** badge in the top navigation bar (red when items are out of stock or expired on shelves; amber for low-stock / near-expiry) or the **Low-Stock Alerts** panel on `/pharmacy/grn`.
-   - Sellable stock counts **only non-expired, non-sample active batches** so expired/sample stock never hides a shortage.
-   - Click **Restock** (on `/pharmacy/grn`) or **Restock in GRN** (on `/pharmacy/alerts`) to pre-stage suggested strips straight into the GRN batch form.
+4. **Monitor 4-Bucket Expiry Radar, Live Valuation & Adjustments (`/pharmacy/alerts`, `/pharmacy/opening-stock`, `/pharmacy/stock-audit`):**
+   - Look at the **`Alerts`** badge in the top navigation bar (red when items are out of stock or expired; amber for low-stock / near-expiry).
+   - View **4-bucket Expiry Radar** (`Expired`, `0–30 Days`, `31–60 Days`, `61–90 Days`) with MRP value (and Purchase Cost / Margin strictly for `OWNER`), and click **Adjust** on any batch to **Quarantine** or write off with a mandatory reason code.
+   - Load initial stock without a supplier invoice at **`Opening`** (`/pharmacy/opening-stock` — grid + CSV upload), and run rack-by-rack physical counts at **`Audit`** (`/pharmacy/stock-audit`).
 
 ---
 

@@ -46,6 +46,7 @@ export interface PosBatchOption {
   unitMrp: string;
   availableUnits: number;
   isSample: boolean;
+  isQuarantined?: boolean;
   rackLocation: string | null;
   isActive: boolean;
   isExpired: boolean;
@@ -853,6 +854,7 @@ export function PosWorkspace() {
                                   const disabled =
                                     b.isExpired ||
                                     b.isSample ||
+                                    Boolean(b.isQuarantined) ||
                                     b.availableUnits <= 0;
                                   const expLabel = new Date(
                                     b.expiryDate,
@@ -870,6 +872,7 @@ export function PosWorkspace() {
                                       {b.batchNumber} · Exp {expLabel} ·{" "}
                                       {b.availableUnits}u · ₹{b.mrpPerStrip}
                                       {b.isExpired ? " [EXPIRED BLOCKED]" : ""}
+                                      {b.isQuarantined ? " [QUARANTINED]" : ""}
                                       {b.isSample ? " [SAMPLE]" : ""}
                                     </option>
                                   );

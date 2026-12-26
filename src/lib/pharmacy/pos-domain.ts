@@ -55,7 +55,7 @@ export function resolveBatchForSale<T extends PosBatchCandidate>(
 
   if (options.requestedBatchId) {
     const requested = batches.find((b) => b.id === options.requestedBatchId);
-    if (!requested || !requested.isActive || requested.isSample) {
+    if (!requested || !requested.isActive || requested.isSample || requested.isQuarantined) {
       throw new InsufficientStockError(options.requestedBatchId, 0, options.qtyUnits);
     }
     assertBatchNotExpired(requested, today);
@@ -141,6 +141,7 @@ export interface PosCheckoutLineInput {
   availableUnits: number;
   isActive: boolean;
   isSample: boolean;
+  isQuarantined?: boolean;
   stripMrpPaise: bigint;
   unitsPerStrip: number;
   qtyUnits: number;
@@ -181,7 +182,7 @@ export function buildPosInvoiceCalculation(input: {
   const today = input.today ?? new Date();
 
   const computedLines: ComputedPosLine[] = input.lines.map((line) => {
-    if (!line.isActive || line.isSample) {
+    if (!line.isActive || line.isSample || line.isQuarantined) {
       throw new InsufficientStockError(line.batchNumber, 0, line.qtyUnits);
     }
     assertBatchNotExpired(

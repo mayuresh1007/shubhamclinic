@@ -30,13 +30,12 @@ export function resolveStoreBrand(tenantName?: string | null): ResolvedStoreBran
   const shortName =
     clinicName.replace(/\s+Clinic$/i, "").trim() || DEFAULT_STORE_SHORT_NAME;
 
+  const hasStoreSuffix = /\b(store|medicals?|pharmacy|chemist)\s*$/i.test(medicalStoreName);
   return {
     fullName,
     shortName,
     clinicName,
-    medicalStoreName: medicalStoreName.endsWith("Store")
-      ? medicalStoreName
-      : `${medicalStoreName} Store`,
+    medicalStoreName: hasStoreSuffix ? medicalStoreName : `${medicalStoreName} Store`,
     appTitle: `${shortName} — Clinic & Medical Store Management`,
   };
 }
