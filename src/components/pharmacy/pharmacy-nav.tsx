@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BellRing,
+  CalendarCheck2,
   ClipboardCheck,
   ClipboardList,
   Database,
@@ -13,6 +14,7 @@ import {
   LogOut,
   PackagePlus,
   Pill,
+  RotateCcw,
   Settings,
   ShieldAlert,
   Users,
@@ -37,6 +39,18 @@ const PHARMACY_NAV_LINKS = [
     label: "Pharmacy POS",
     icon: Pill,
     roles: ["OWNER", "PHARMACIST"] as const,
+  },
+  {
+    href: "/pharmacy/returns",
+    label: "Returns",
+    icon: RotateCcw,
+    roles: ["OWNER", "PHARMACIST"] as const,
+  },
+  {
+    href: "/pharmacy/close-shop",
+    label: "Close",
+    icon: CalendarCheck2,
+    roles: ["OWNER", "PHARMACIST", "ACCOUNTANT"] as const,
   },
   {
     href: "/pharmacy/grn",
@@ -70,7 +84,7 @@ const PHARMACY_NAV_LINKS = [
   },
   {
     href: "/pharmacy/h1-register",
-    label: "H1",
+    label: "H1/X",
     icon: ShieldAlert,
     roles: ["OWNER", "PHARMACIST", "INVENTORY_MANAGER", "ACCOUNTANT"] as const,
   },

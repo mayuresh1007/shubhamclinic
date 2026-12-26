@@ -124,6 +124,8 @@ enum AuditAction {
   PATIENT_CREATED
   H1_RECORD_CREATED
   H1_RECORD_UPDATED
+  SCHEDULE_X_RECORD_CREATED
+  DAILY_CLOSING_SUBMITTED
   USER_ROLE_CHANGED
   USER_REVOKED
   USER_CREATED
@@ -133,6 +135,13 @@ enum AuditAction {
   MEDICINE_UPDATED
   DISTRIBUTOR_CREATED
   DISTRIBUTOR_UPDATED
+}
+
+enum UploadPurpose {
+  RX_H1
+  RX_X
+  GRN_SCAN
+  OTHER
 }
 
 enum StockAdjustmentReason {
@@ -212,6 +221,9 @@ model Tenant {
   salesInvoices        SalesInvoice[]
   salesInvoiceItems    SalesInvoiceItem[]
   scheduleH1Records    ScheduleH1Record[]
+  scheduleXRecords     ScheduleXRecord[]
+  uploadedDocuments    UploadedDocument[]
+  dailyClosings        DailyClosing[]
   auditLogs            AuditLog[]
 
   @@map("tenants")
@@ -242,6 +254,9 @@ model User {
   createdPurchaseBills  PurchaseInvoice[]  @relation("PurchaseCreatedBy")
   createdSalesInvoices  SalesInvoice[]     @relation("SalesCreatedBy")
   recordedH1Entries     ScheduleH1Record[]  @relation("H1RecordedBy")
+  recordedXEntries      ScheduleXRecord[]   @relation("XRecordedBy")
+  uploadedDocuments     UploadedDocument[]  @relation("DocumentUploadedBy")
+  dailyClosings         DailyClosing[]      @relation("DailyClosedBy")
   stockAdjustments      StockAdjustment[]   @relation("StockAdjustedBy")
   stockAuditSessions    StockAuditSession[] @relation("StockAuditCreatedBy")
   auditLogs             AuditLog[]          @relation("AuditActor")
@@ -357,6 +372,7 @@ model Prescription {
   sentToPharmacyAt      DateTime?
   followUpDate          DateTime?             @db.Date
   itemsJson             Json
+  dispensedQtyJson      Json?
   clientTxnId           String?
   syncStatus            SyncStatus            @default(SYNCED)
   createdAt             DateTime              @default(now())
@@ -440,6 +456,7 @@ model Medicine {
   purchaseInvoiceItems PurchaseInvoiceItem[]
   salesInvoiceItems    SalesInvoiceItem[]
   scheduleH1Records    ScheduleH1Record[]
+  scheduleXRecords     ScheduleXRecord[]
 
   @@unique([tenantId, skuCode])
   @@index([tenantId, brandName])
@@ -515,6 +532,7 @@ model InventoryBatch {
   purchaseInvoiceItems PurchaseInvoiceItem[]
   salesInvoiceItems    SalesInvoiceItem[]
   scheduleH1Records    ScheduleH1Record[]
+  scheduleXRecords     ScheduleXRecord[]
   stockAdjustments     StockAdjustment[]
   stockAuditLines      StockAuditLine[]
 
@@ -625,8 +643,13 @@ model PurchaseInvoice {
   sgstAmount        Decimal       @db.Decimal(12, 2)
   igstAmount        Decimal       @db.Decimal(12, 2)
   roundOff          Decimal       @db.Decimal(12, 2)
-  grandTotal        Decimal       @db.Decimal(12, 2)
-  paymentStatus     PaymentStatus @default(PENDING)
+  grandTotal          Decimal       @db.Decimal(12, 2)
+  tradeDiscountAmount Decimal       @default(0) @db.Decimal(12, 2)
+  cashDiscountAmount  Decimal       @default(0) @db.Decimal(12, 2)
+  paidAmount          Decimal       @default(0) @db.Decimal(12, 2)
+  dueDate             DateTime?     @db.Date
+  sourceType          String        @default("GRN") @db.VarChar(20)
+  paymentStatus       PaymentStatus @default(PENDING)
   notes             String?
   clientTxnId       String?
   syncStatus        SyncStatus    @default(SYNCED)
@@ -659,9 +682,14 @@ model PurchaseInvoiceItem {
   paidUnits         Int
   freeUnits         Int      @default(0)
   isSample          Boolean  @default(false)
-  totalInvoiceCost  Decimal  @db.Decimal(12, 2)
-  landedUnitCost    Decimal  @db.Decimal(12, 2)
-  mrpPerStrip       Decimal  @db.Decimal(12, 2)
+  totalInvoiceCost       Decimal  @db.Decimal(12, 2)
+  tradeDiscountPct       Decimal  @default(0) @db.Decimal(5, 2)
+  discountAmount         Decimal  @default(0) @db.Decimal(12, 2)
+  landedUnitCost         Decimal  @db.Decimal(12, 2)
+  previousLandedUnitCost Decimal? @db.Decimal(12, 2)
+  rateVariancePct        Decimal? @db.Decimal(6, 2)
+  marginPct              Decimal? @db.Decimal(6, 2)
+  mrpPerStrip            Decimal  @db.Decimal(12, 2)
   gstRate           Decimal  @db.Decimal(5, 2)
   taxableValue      Decimal  @db.Decimal(12, 2)
   cgstAmount        Decimal  @db.Decimal(12, 2)
@@ -694,16 +722,23 @@ model SalesInvoice {
   patientId                   String?
   consultationId              String?
   prescriptionId              String?
-  isInterState                Boolean     @default(false)
+  isInterState                Boolean       @default(false)
   customerGstin               String?
-  paymentMode                 PaymentMode @default(CASH)
-  taxableValue                Decimal     @db.Decimal(12, 2)
-  discountAmount              Decimal     @db.Decimal(12, 2) @default(0)
-  cgstAmount                  Decimal     @db.Decimal(12, 2)
-  sgstAmount                  Decimal     @db.Decimal(12, 2)
-  igstAmount                  Decimal     @db.Decimal(12, 2)
-  roundOff                    Decimal     @db.Decimal(12, 2)
-  grandTotal                  Decimal     @db.Decimal(12, 2)
+  customerPhone               String?
+  paymentMode                 PaymentMode   @default(CASH)
+  paymentStatus               PaymentStatus @default(PAID)
+  cashAmount                  Decimal       @default(0) @db.Decimal(12, 2)
+  upiAmount                   Decimal       @default(0) @db.Decimal(12, 2)
+  cardAmount                  Decimal       @default(0) @db.Decimal(12, 2)
+  creditAmount                Decimal       @default(0) @db.Decimal(12, 2)
+  paidAmount                  Decimal       @default(0) @db.Decimal(12, 2)
+  taxableValue                Decimal       @db.Decimal(12, 2)
+  discountAmount              Decimal       @db.Decimal(12, 2) @default(0)
+  cgstAmount                  Decimal       @db.Decimal(12, 2)
+  sgstAmount                  Decimal       @db.Decimal(12, 2)
+  igstAmount                  Decimal       @db.Decimal(12, 2)
+  roundOff                    Decimal       @db.Decimal(12, 2)
+  grandTotal                  Decimal       @db.Decimal(12, 2)
   // Immutable Rule 65 legal snapshots
   snapshotStoreName           String
   snapshotStoreGstin          String
@@ -712,18 +747,20 @@ model SalesInvoice {
   snapshotDl21                String
   snapshotDl21B               String
   snapshotPatientName         String?
+  snapshotPatientPhone        String?
   snapshotPatientAge          Int?
   snapshotPatientAddress      String?
   snapshotDoctorName          String?
   snapshotDoctorQualification String?
   snapshotDoctorRegNo         String?
-  isFinalized                 Boolean     @default(true)
-  finalizedAt                 DateTime    @default(now())
+  isFinalized                 Boolean       @default(true)
+  finalizedAt                 DateTime      @default(now())
+  returnReason                String?
   clientTxnId                 String?
-  syncStatus                  SyncStatus  @default(SYNCED)
+  syncStatus                  SyncStatus    @default(SYNCED)
   createdById                 String
-  createdAt                   DateTime    @default(now())
-  updatedAt                   DateTime    @updatedAt
+  createdAt                   DateTime      @default(now())
+  updatedAt                   DateTime      @updatedAt
 
   tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   originalInvoice   SalesInvoice?      @relation("InvoiceReturns", fields: [originalInvoiceId], references: [id], onDelete: Restrict)
@@ -734,6 +771,7 @@ model SalesInvoice {
   createdBy         User               @relation("SalesCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   items             SalesInvoiceItem[]
   scheduleH1Records ScheduleH1Record[]
+  scheduleXRecords  ScheduleXRecord[]
 
   @@unique([tenantId, fiscalYear, invoiceNumber])
   @@unique([tenantId, clientTxnId])
@@ -747,12 +785,13 @@ model SalesInvoice {
 // ============================================================================
 
 model SalesInvoiceItem {
-  id                    String   @id @default(cuid())
-  tenantId              String
-  salesInvoiceId        String
-  medicineId            String
-  batchId               String
-  qtyUnits              Int
+  id                         String   @id @default(cuid())
+  tenantId                   String
+  salesInvoiceId             String
+  originalSalesInvoiceItemId String?
+  medicineId                 String
+  batchId                    String
+  qtyUnits                   Int
   isLoose               Boolean  @default(false)
   // Immutable Rule 65 line snapshots
   snapshotMedicineName  String
@@ -760,8 +799,9 @@ model SalesInvoiceItem {
   snapshotBatchNumber   String
   snapshotExpiryDate    DateTime @db.Date
   snapshotUnitsPerStrip Int
-  snapshotMrpPerStrip   Decimal  @db.Decimal(12, 2)
-  unitMrp               Decimal  @db.Decimal(12, 2)
+  snapshotMrpPerStrip    Decimal  @db.Decimal(12, 2)
+  snapshotLandedUnitCost Decimal? @db.Decimal(12, 2)
+  unitMrp                Decimal  @db.Decimal(12, 2)
   unitBilledPrice       Decimal  @db.Decimal(12, 2)
   discountAmount        Decimal  @db.Decimal(12, 2) @default(0)
   gstRate               Decimal  @db.Decimal(5, 2)
@@ -777,10 +817,37 @@ model SalesInvoiceItem {
   medicine         Medicine          @relation(fields: [medicineId], references: [id], onDelete: Restrict)
   batch            InventoryBatch    @relation(fields: [batchId], references: [id], onDelete: Restrict)
   scheduleH1Record ScheduleH1Record?
+  scheduleXRecord  ScheduleXRecord?
 
   @@index([tenantId, salesInvoiceId])
   @@index([tenantId, medicineId])
+  @@index([tenantId, originalSalesInvoiceItemId])
   @@map("sales_invoice_items")
+}
+
+// ============================================================================
+// 12b. uploaded_documents — Secure metadata for Rx scans & OCR bills
+// ============================================================================
+
+model UploadedDocument {
+  id               String        @id @default(cuid())
+  tenantId         String
+  purpose          UploadPurpose @default(OTHER)
+  storageBackend   String        @default("LOCAL_DEV") @db.VarChar(24)
+  storageKey       String
+  originalFilename String
+  mimeType         String
+  sizeBytes        Int
+  uploadedById     String
+  createdAt        DateTime      @default(now())
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  uploadedBy        User               @relation("DocumentUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+  scheduleH1Records ScheduleH1Record[] @relation("H1PrescriptionDoc")
+  scheduleXRecords  ScheduleXRecord[]  @relation("XPrescriptionDoc")
+
+  @@index([tenantId, purpose, createdAt])
+  @@map("uploaded_documents")
 }
 
 // ============================================================================
@@ -804,24 +871,111 @@ model ScheduleH1Record {
   medicineName         String
   batchNumber          String
   dispensedQtyUnits    Int
-  dispensedAt          DateTime   @default(now())
-  prescriptionImageUrl String?
-  recordedById         String
-  clientTxnId          String?
-  syncStatus           SyncStatus @default(SYNCED)
-  createdAt            DateTime   @default(now())
+  dispensedAt            DateTime   @default(now())
+  prescriptionImageUrl   String?
+  prescriptionDocumentId String?
+  recordedById           String
+  clientTxnId            String?
+  syncStatus             SyncStatus @default(SYNCED)
+  createdAt              DateTime   @default(now())
 
-  tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  salesInvoice     SalesInvoice     @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
-  salesInvoiceItem SalesInvoiceItem @relation(fields: [salesInvoiceItemId], references: [id], onDelete: Restrict)
-  medicine         Medicine         @relation(fields: [medicineId], references: [id], onDelete: Restrict)
-  batch            InventoryBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
-  recordedBy       User             @relation("H1RecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  tenant               Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  salesInvoice         SalesInvoice      @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+  salesInvoiceItem     SalesInvoiceItem  @relation(fields: [salesInvoiceItemId], references: [id], onDelete: Restrict)
+  medicine             Medicine          @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  batch                InventoryBatch    @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  prescriptionDocument UploadedDocument? @relation("H1PrescriptionDoc", fields: [prescriptionDocumentId], references: [id], onDelete: SetNull)
+  recordedBy           User              @relation("H1RecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
 
   @@unique([tenantId, clientTxnId])
   @@index([tenantId, dispensedAt])
   @@index([tenantId, medicineName])
   @@map("schedule_h1_register")
+}
+
+// ============================================================================
+// 13b. schedule_x_register — Statutory Schedule X register (append-only, separate)
+// ============================================================================
+
+model ScheduleXRecord {
+  id                     String     @id @default(cuid())
+  tenantId               String
+  salesInvoiceId         String
+  salesInvoiceItemId     String     @unique
+  medicineId             String
+  batchId                String
+  patientName            String
+  patientAge             Int
+  patientAddress         String
+  patientIdProofType     String     @db.VarChar(40)
+  patientIdProofLast4    String     @db.VarChar(4)
+  doctorName             String
+  doctorQualification    String
+  doctorRegNo            String
+  medicineName           String
+  batchNumber            String
+  dispensedQtyUnits      Int
+  duplicateRxRetained    Boolean    @default(true)
+  dispensedAt            DateTime   @default(now())
+  prescriptionImageUrl   String?
+  prescriptionDocumentId String?
+  recordedById           String
+  clientTxnId            String?
+  syncStatus             SyncStatus @default(SYNCED)
+  createdAt              DateTime   @default(now())
+
+  tenant               Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  salesInvoice         SalesInvoice      @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+  salesInvoiceItem     SalesInvoiceItem  @relation(fields: [salesInvoiceItemId], references: [id], onDelete: Restrict)
+  medicine             Medicine          @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  batch                InventoryBatch    @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  prescriptionDocument UploadedDocument? @relation("XPrescriptionDoc", fields: [prescriptionDocumentId], references: [id], onDelete: SetNull)
+  recordedBy           User              @relation("XRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, clientTxnId])
+  @@index([tenantId, dispensedAt])
+  @@index([tenantId, medicineName])
+  @@map("schedule_x_register")
+}
+
+// ============================================================================
+// 13c. daily_closings — 2-Minute "Close Shop" end-of-day reconciliation
+// ============================================================================
+
+model DailyClosing {
+  id                    String   @id @default(cuid())
+  tenantId              String
+  closingDate           DateTime @db.Date
+  expectedCash          Decimal  @db.Decimal(12, 2)
+  actualCash            Decimal  @db.Decimal(12, 2)
+  cashVariance          Decimal  @db.Decimal(12, 2)
+  expectedUpi           Decimal  @db.Decimal(12, 2)
+  expectedCard          Decimal  @db.Decimal(12, 2)
+  expectedCredit        Decimal  @db.Decimal(12, 2)
+  salesTotal            Decimal  @db.Decimal(12, 2)
+  returnsTotal          Decimal  @db.Decimal(12, 2)
+  invoiceCount          Int      @default(0)
+  returnCount           Int      @default(0)
+  cogsTotal             Decimal  @default(0) @db.Decimal(12, 2)
+  grossProfit           Decimal  @default(0) @db.Decimal(12, 2)
+  expensesAmount        Decimal  @default(0) @db.Decimal(12, 2)
+  netProfit             Decimal  @default(0) @db.Decimal(12, 2)
+  expensesNote          String?
+  pendingShortbookCount Int      @default(0)
+  nearExpiryCount       Int      @default(0)
+  expiredCount          Int      @default(0)
+  refillsDueCount       Int      @default(0)
+  notes                 String?
+  closedById            String
+  closedAt              DateTime @default(now())
+  createdAt             DateTime @default(now())
+
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  closedBy User   @relation("DailyClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, closingDate])
+  @@index([tenantId, closingDate])
+  @@map("daily_closings")
 }
 
 // ============================================================================

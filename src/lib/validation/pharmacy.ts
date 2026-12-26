@@ -3,6 +3,7 @@ import {
   baseUnitQtySchema,
   gstRateSchema,
   scheduleH1CaptureSchema,
+  scheduleXCaptureSchema,
 } from "./compliance";
 
 const moneyStringSchema = z
@@ -22,12 +23,22 @@ export const pharmacyPosCheckoutRequestSchema = z.object({
   consultationId: z.string().min(1).optional(),
   patientId: z.string().min(1).optional(),
   customerName: z.string().trim().max(120).optional(),
+  customerPhone: z
+    .string()
+    .trim()
+    .regex(/^\d{10,12}$/, "Enter a valid 10–12 digit phone number.")
+    .optional()
+    .or(z.literal("")),
   customerAge: z.coerce.number().int().min(0).max(130).optional(),
   customerAddress: z.string().trim().max(300).optional(),
   doctorName: z.string().trim().max(120).optional(),
   doctorQualification: z.string().trim().max(120).optional(),
   doctorRegNo: z.string().trim().max(80).optional(),
   paymentMode: z.enum(["CASH", "UPI", "CARD", "BANK_TRANSFER", "CREDIT", "SPLIT"]).default("CASH"),
+  cashAmount: moneyStringSchema.optional(),
+  upiAmount: moneyStringSchema.optional(),
+  cardAmount: moneyStringSchema.optional(),
+  creditAmount: moneyStringSchema.optional(),
   isInterState: z.boolean().default(false),
   customerGstin: z
     .string()
@@ -37,7 +48,34 @@ export const pharmacyPosCheckoutRequestSchema = z.object({
     .transform((v) => (v ? v.toUpperCase() : undefined)),
   items: z.array(posCartRequestItemSchema).min(1, "Cart cannot be empty."),
   scheduleH1Entries: z.array(scheduleH1CaptureSchema).optional(),
+  scheduleXEntries: z.array(scheduleXCaptureSchema).optional(),
   clientTxnId: z.string().trim().min(4).max(80).optional(),
+});
+
+export const createSalesReturnSchema = z.object({
+  originalInvoiceId: z.string().min(1, "Original invoice ID is required."),
+  returnReason: z
+    .string()
+    .trim()
+    .min(3, "Enter a brief return reason.")
+    .max(240),
+  refundMode: z.enum(["CASH", "UPI", "CARD", "CREDIT"]).default("CASH"),
+  items: z
+    .array(
+      z.object({
+        originalItemId: z.string().min(1),
+        returnQtyUnits: baseUnitQtySchema,
+      }),
+    )
+    .min(1, "Select at least one item to return."),
+});
+
+export const submitDailyClosingSchema = z.object({
+  closingDate: z.string().date("Valid closing date (YYYY-MM-DD) is required.").optional(),
+  actualCash: moneyStringSchema,
+  expensesAmount: moneyStringSchema.default("0"),
+  expensesNote: z.string().trim().max(240).optional().or(z.literal("")),
+  notes: z.string().trim().max(400).optional().or(z.literal("")),
 });
 
 export const grnRequestLineSchema = z
@@ -54,6 +92,8 @@ export const grnRequestLineSchema = z
     freeUnits: z.coerce.number().int("Free units must be an integer.").min(0).default(0),
     isSample: z.boolean().default(false),
     totalInvoiceCost: moneyStringSchema,
+    tradeDiscountPct: z.coerce.number().min(0).max(99.99).default(0),
+    discountAmount: moneyStringSchema.default("0"),
     mrpPerStrip: moneyStringSchema,
     gstRate: gstRateSchema,
     rackLocation: z.string().trim().max(40).optional(),
@@ -81,6 +121,8 @@ export const createGrnRequestSchema = z.object({
   invoiceDate: z.string().date("Valid invoice date is required."),
   isInterState: z.boolean().optional(),
   paymentStatus: z.enum(["PAID", "PENDING"]).default("PENDING"),
+  dueDate: z.string().date("Valid due date is required.").optional().or(z.literal("")),
+  cashDiscountAmount: moneyStringSchema.default("0"),
   notes: z.string().trim().max(500).optional(),
   items: z.array(grnRequestLineSchema).min(1, "Add at least one GRN line item."),
   clientTxnId: z.string().trim().min(4).max(80).optional(),

@@ -3,11 +3,16 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { withPermission } from "@/lib/auth/api-guard";
 import { isBatchExpired, selectFefoBatch } from "@/lib/domain/fefo";
+import { getRxItemKey, parseDispensedQtyMap } from "@/lib/pharmacy/rx-dispense";
 import { parseRxItemsJson } from "@/lib/validation/rx-handoff";
 
 export const GET = withPermission("pos:bill", async ({ tenantScope }) => {
   const prescriptions = await prisma.prescription.findMany({
-    where: tenantScope({ pharmacyHandoffStatus: PharmacyHandoffStatus.PENDING }),
+    where: tenantScope({
+      pharmacyHandoffStatus: {
+        in: [PharmacyHandoffStatus.PENDING, PharmacyHandoffStatus.PARTIAL],
+      },
+    }),
     orderBy: [{ sentToPharmacyAt: "asc" }, { createdAt: "desc" }],
     take: 30,
     include: {
@@ -107,7 +112,11 @@ export const GET = withPermission("pos:bill", async ({ tenantScope }) => {
 
   const payload = prescriptions.map((rx) => {
     const rawItems = parsedItemsByRx.get(rx.id)?.items ?? [];
+    const dispensedMap = parseDispensedQtyMap(rx.dispensedQtyJson);
     const resolvedItems = rawItems.map((item) => {
+      const itemKey = getRxItemKey(item);
+      const dispensedSoFar = dispensedMap[itemKey] ?? 0;
+      const remainingQtyUnits = Math.max(0, item.qtyUnits - dispensedSoFar);
       const med =
         (item.medicineId ? medById.get(item.medicineId) : undefined) ??
         (item.skuCode ? medBySku.get(item.skuCode) : undefined);
@@ -115,6 +124,8 @@ export const GET = withPermission("pos:bill", async ({ tenantScope }) => {
       if (!med) {
         return {
           ...item,
+          dispensedQtyUnits: dispensedSoFar,
+          remainingQtyUnits,
           matchedMedicine: null,
         };
       }
@@ -122,6 +133,8 @@ export const GET = withPermission("pos:bill", async ({ tenantScope }) => {
       const fefoBatch = selectFefoBatch(med.batches, today);
       return {
         ...item,
+        dispensedQtyUnits: dispensedSoFar,
+        remainingQtyUnits,
         matchedMedicine: {
           id: med.id,
           skuCode: med.skuCode,
@@ -157,6 +170,7 @@ export const GET = withPermission("pos:bill", async ({ tenantScope }) => {
       consultationId: rx.consultationId,
       diagnosis: rx.diagnosis,
       instructionLanguage: rx.instructionLanguage,
+      pharmacyHandoffStatus: rx.pharmacyHandoffStatus,
       sentToPharmacyAt: rx.sentToPharmacyAt?.toISOString() ?? rx.createdAt.toISOString(),
       patient: rx.patient,
       doctor: rx.doctor,

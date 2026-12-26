@@ -2,6 +2,7 @@
 
 > **Maintained Document:** Keep this guide updated whenever user-facing screens, RBAC roles, logins, keyboard shortcuts, print formats, or workflows change (see [AGENTS.md](../AGENTS.md)).
 > For concise **role playbooks & the use-case coverage/gap tracker** (`Implemented` vs `Partial` vs `Not Built Yet`), see [ROLE_USE_CASES.md](./ROLE_USE_CASES.md).
+> For the dedicated step-by-step guide covering **all Stage 1 updates (Sprints 1–6)** from Day-1 `/setup` to nightly **Close Shop**, see [STAGE_1_USER_MANUAL.md](./STAGE_1_USER_MANUAL.md).
 
 ---
 
@@ -21,12 +22,12 @@ Open `/login` and sign in using the accounts below (note: `mayuresh@shivalay.in`
 
 | Role                                | Name                              | Email                            | Default Home            | Top Nav Tabs Visible                                        |
 | :---------------------------------- | :-------------------------------- | :------------------------------- | :---------------------- | :---------------------------------------------------------- |
-| **`OWNER`** *(default on `/login`)* | Mayuresh | `mayuresh@shivalay.in` | `/clinic` | Clinic: `Clinic OPD`, `H1 Audit`, `Setup` (+ `Medical Store →`); Pharmacy: `Pharmacy POS`, `GRN`, `Opening`, `Audit`, `Medicines`, `Alerts`, `H1`, `Staff`, `Logs`, `Setup` (+ `Clinic OPD →`) |
+| **`OWNER`** *(default on `/login`)* | Mayuresh | `mayuresh@shivalay.in` | `/clinic` | Clinic: `Clinic OPD`, `H1 Audit`, `Setup` (+ `Medical Store →`); Pharmacy: `Pharmacy POS`, `Returns`, `Close`, `GRN`, `Opening`, `Audit`, `Medicines`, `Alerts`, `H1/X`, `Staff`, `Logs`, `Setup` (+ `Clinic OPD →`) |
 | **`DOCTOR`**                        | Dr. Shubham (`BAMS`, `8855420665`) | `shubham@shivalay.in`            | `/clinic`               | `Clinic OPD`, `H1 Audit` (`/clinic/h1-audit`)                               |
 | **`RECEPTIONIST`**                  | Sneha Joshi                       | `reception@aarogyacare.example`  | `/clinic`               | `Clinic OPD`                                                                |
-| **`PHARMACIST`**                    | Vikram Patil                      | `pharmacist@aarogyacare.example` | `/pharmacy`             | `Pharmacy POS`, `Stock Alerts`, `H1 Register`                               |
-| **`INVENTORY_MANAGER`**             | Mahesh Shinde                     | `inventory@aarogyacare.example`  | `/pharmacy/grn`         | `GRN`, `Opening`, `Audit`, `Medicines`, `Alerts`, `H1`                      |
-| **`ACCOUNTANT`**                    | Priya Nair                        | `accountant@aarogyacare.example` | `/pharmacy/h1-register` | `Alerts`, `H1`, `Logs`                                                      |
+| **`PHARMACIST`**                    | Vikram Patil                      | `pharmacist@aarogyacare.example` | `/pharmacy`             | `Pharmacy POS`, `Returns`, `Close`, `Alerts`, `H1/X`                        |
+| **`INVENTORY_MANAGER`**             | Mahesh Shinde                     | `inventory@aarogyacare.example`  | `/pharmacy/grn`         | `GRN`, `Opening`, `Audit`, `Medicines`, `Alerts`, `H1/X`                    |
+| **`ACCOUNTANT`**                    | Priya Nair                        | `accountant@aarogyacare.example` | `/pharmacy/h1-register` | `Close`, `Alerts`, `H1/X`, `Logs`                                           |
 
 ---
 
@@ -162,14 +163,14 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
    - **`F2`**: Focuses and selects the search/barcode box (`#pos-search-input`) from anywhere.
    - **`ArrowDown` / `ArrowUp`**: Moves highlight in search results.
    - **`Enter`**: Adds exact-barcode scanned item (or highlighted result) using its FEFO batch.
+   - **`Alt+S`**: Opens the **Instant Salt / Substitute Finder** for the highlighted search item or active cart item (in-stock same-salt brands, rack, MRP, `OWNER`-only margin %).
+   - **`F6`**: Holds/parks the active cart in the **Held Bills** strip so you can bill the next customer immediately and click to resume.
    - **`F10`**: Triggers **Save & Print Invoice** (or opens the Schedule H1 modal first if any H1 item is in the cart).
 
-2. **Workflow A — Dispense a Pending Clinic OPD e-Rx:**
-   - Check the **Pending Clinic e-Rx** panel on the right (polls automatically every 20 minutes, or click the **`Pending Clinic e-Rx`** header / refresh arrow to sync immediately).
-   - Review the prescription card (`RX/26-27/xxxxx`, patient name & UHID, doctor name, **Allergies**, and prescribed medicines/units).
-   - Click **Pull to Cart**:
-     - All available prescribed medicines populate the cart automatically using **FEFO** (`earliest expiryDate > today` with stock).
-     - Patient name, age, address, and prescribing doctor name, qualification, and registration number bind silently to the checkout session so **Rule 65** and **Schedule H1** fields are pre-filled.
+2. **Workflow A — Dispense a Pending or Partial Clinic OPD e-Rx:**
+   - Check the **Clinic e-Rx Queue** panel on the right (auto-polls every **30 seconds**, paused when tab is hidden, or click the header/refresh arrow to sync immediately).
+   - Review the prescription card (`RX/26-27/xxxxx`, `PARTIAL` badge if partially filled earlier, remaining units per line, and **Allergies**). Click **Substitutes** if a prescribed brand is out of stock.
+   - Click **Pull to Cart** to auto-bind FEFO batches, patient name/phone/age/address, and doctor credentials. If only part of the Rx is billed, the Rx stays in queue as **`PARTIAL`** with exact remaining quantities.
 
 3. **Workflow B — Direct Counter / USB Barcode Billing:**
    - Press **`F2`**, scan a barcode (e.g., `8901117000011` for _Dolo 650_ or `8901117000448` for _Alprax 0.5_) and press **`Enter`**, or type brand/salt/SKU (`Paracetamol`, `MED-001`) and press **`Enter`**.
@@ -182,20 +183,30 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
    - Enter exact integer base units in **Qty (Units)** (e.g., `3`, `4`, or `7` tablets) or click **`+<unitsPerStrip>`** (e.g., `+15`) to add a full strip.
    - Loose quantities show a **`Loose (4/15)`** badge.
    - Unit MRP is floored (`floor(stripMrp / unitsPerStrip)`) so loose tablets never overcharge past pro-rata strip MRP.
-   - Verify **Payment Mode** (`Cash`, `UPI`, `Card`, `Split`, `Credit`), optional **Customer GSTIN** (for B2B), and **Inter-State Supply** checkbox (switches `CGST + SGST` to `IGST`).
+   - Verify **Payment Mode** (`Cash`, `UPI (Dynamic QR)`, `Card`, `Split`, `Credit`). Selecting **`Split`** opens exact **Cash / UPI / Card / Credit** inputs reconciled to the grand total. Selecting **`UPI`** or **`Split`** with UPI > ₹0 shows a locally rendered scannable **UPI QR Code** (configure your Store UPI ID in `/setup`). Add optional **Phone**, **Line Discount (₹)**, **Customer GSTIN** (B2B), and **Inter-State Supply** checkbox.
 
-5. **Schedule H1 Compliance Gate (Automatic on `F10`):**
-   - If the cart contains **any `H1` drug** (badged **`H1 Mandatory`**), pressing **`F10`** opens the **Schedule H1 Register Capture Required** modal and blocks invoice creation until completed:
+5. **Schedule H1 & Schedule X Compliance Gate (Automatic on `F10`):**
+   - If the cart contains **any `H1` or `X` drug** (badged **`H1 Mandatory`** or **`X Mandatory`**), pressing **`F10`** opens the **Compliance Capture Modal** and blocks invoice creation until completed:
      - **Patient Full Name**, **Age**, **Full Address**
      - **Prescribing Doctor Name**, **Qualification**, **Council Reg. No.**
-     - Optional **Prescription Scan URL**
-   - Click **Confirm H1 & Complete Sale**.
-   - Atomically decrements batch `availableUnits`, creates `SalesInvoice` (`INV/26-27/xxxxx`), inserts `ScheduleH1Record`, marks any linked Clinic `Prescription` as `DISPENSED`, and appends `audit_logs`.
+     - For **Schedule X**: **ID Proof Type** + **last 4 characters only** (DPDP hygiene) and mandatory checkbox confirming the **duplicate signed Rx** is retained for 2 years.
+     - Optional **Prescription Photo / PDF Upload** (max 5 MB, JPEG/PNG/WEBP/PDF) stored privately via Neon Object Storage (or `.local-uploads/` fallback) and served only through authenticated RBAC endpoints.
+   - Click **Confirm** to atomically decrement batch `availableUnits`, create `SalesInvoice` (`INV/26-27/xxxxx`), insert `ScheduleH1Record` / separate `ScheduleXRecord`, update any linked Clinic `Prescription` (`PARTIAL` or `DISPENSED`), and append `audit_logs`.
 
-6. **Print 80mm Thermal or A5 GST Tax Invoice (`/pharmacy/invoices/[id]/print`):**
-   - Checkout automatically opens `/pharmacy/invoices/[id]/print`.
-   - Switch between **`80mm Thermal`** and **`A5 GST Tax Invoice`**, then click **Print**.
-   - Both formats display all statutory Rule 65 headers & lines: **Store GSTIN**, **DL Forms `20`, `20B`, `21`, `21B`**, Invoice No., HSN, Batch, Expiry (`MM/YY`), Unit MRP, Loose tag, Taxable Value, CGST/SGST or IGST, Round Off, and Grand Total.
+6. **Print 80mm Thermal, A5, or A4 GST Tax Invoice (`/pharmacy/invoices/[id]/print`):**
+   - Checkout automatically opens `/pharmacy/invoices/[id]/print` pre-selected to the store's **default print format** from `/setup`.
+   - Switch between **`80mm Thermal`**, **`A5 Tax Invoice`**, and **`A4 Tax Invoice`**, then click **Print**.
+   - **80mm Thermal** shows separate **CGST** and **SGST** lines plus per-line **GST `%`**. **A5 & A4** include the **HSN Tax Summary table**, payment split breakdown, and statutory H1/X notices. Customer returns display as **`GST Credit Note (Sales Return)`** referencing the original bill.
+
+7. **Customer Returns & GST Credit Notes (`/pharmacy/returns`):**
+   - Search original finalized bills by invoice number, patient name, or phone.
+   - Enter return quantities in base units (strictly capped at `sold - already returned`), pick **Refund Mode** (`CASH`, `UPI`, `CARD`, `CREDIT`), and enter a return reason.
+   - Clicking **Issue Credit Note & Restore Stock** creates a sequential **`CN/YY-YY/xxxxx`** Credit Note with pro-rata GST reversal, atomically restores units to the **exact original batch**, and logs `INVOICE_RETURNED`.
+
+8. **2-Minute "Close Shop" Daily Dashboard (`/pharmacy/close-shop`):**
+   - Displays IST day-window (`00:00–23:59 IST`) **Sales**, **Returns**, **Expected Cash**, **UPI**, **Card**, and **Credit**.
+   - Enter **Actual Cash Counted** and optional **Petty Cash Expenses** to view live drawer variance. **`OWNER`** also sees **COGS**, **Gross Profit**, and **Net Profit** (strictly hidden from non-Owners).
+   - Review **Tomorrow's Action Checklist** (Expired / Near-Expiry / Low-Stock links) and submit to lock the daily closing snapshot (`DAILY_CLOSING_SUBMITTED`).
 
 ---
 
@@ -216,14 +227,11 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
    - Need to fix or retire a supplier? Click **`Edit`** beside the selected distributor to update details or click **Deactivate / Reactivate** (check **Show inactive** to view deactivated suppliers).
    - Enter the paper invoice’s **Supplier Invoice No.** (e.g., `ML/26-27/2048`), **Invoice Date**, and **Payment Status** (`Pending (Credit)` or `Paid`).
 
-2. **Add Received Medicine Batches:**
-   - Search medicines on the left panel by brand, generic salt, or SKU and click **Add**.
-   - For each batch line, enter:
-     - **Batch No.** (auto-uppercased) and future **Expiry Date** (expired dates are blocked)
-     - **Paid Units (Base)** — e.g., `150` tablets (10 strips of 15)
-     - **Free Units (Scheme)** — e.g., `15` tablets (1 free strip for a `10+1` scheme)
-     - **Invoice Cost (₹)**, **MRP / Strip (₹)**, **GST %** (`0%`, `5%`, `12%`, `18%`), and **Rack Location** (e.g., `A-01`).
-   - Check **`Doctor Sample Batch`** if the batch is a free physician sample (`totalInvoiceCost` locks to `₹0.00` and excludes it from GSTR-2B ITC).
+2. **Add Received Medicine Batches (Keyboard Grid & Doctor Samples):**
+   - Optional header fields: **Credit Due Date** and **Cash Discount (₹)**.
+   - Press **`Alt+A`** to search and click a medicine pill to append a row to the **Batch Spreadsheet Grid**. Press **`Enter`** to advance across **Batch No.**, **Expiry**, **Paid Units**, **Free Units (10+1 scheme)**, **Gross Cost (₹)**, **Trade Disc %**, **MRP/Strip**, **GST %**, and **Rack Location**.
+   - `OWNER` sees live **Margin %** and **Rate-Hike (`+%`)** alert badges directly in each row; re-receiving into an existing batch computes **weighted-average landed cost** automatically.
+   - Check **`Smp`** for free physician samples (`₹0.00` cost, excluded from retail POS and GSTR-2B ITC), and review them anytime under the **`Doctor Samples`** tab.
 
 3. **Post GRN to Live FEFO Stock:**
    - Click **Post GRN & Update Batch Stock**.
@@ -247,9 +255,12 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 
 #### Accountant Daily Workflow (Step by Step)
 
-1. **Audit Statutory Schedule H1 Register (`/pharmacy/h1-register`):**
-   - Review every H1 dispensation row chronologically: timestamp, clickable invoice link (`INV/26-27/xxxxx`), Patient Name/Age/Address, Doctor Name/Qualification/Council Reg. No., Medicine & Batch, Dispensed Units, and staff member who recorded it.
-   - Click any Invoice Number to verify its full Rule 65 **A5 GST Tax Invoice** or **80mm Thermal** copy at `/pharmacy/invoices/[id]/print`.
+1. **Audit Statutory Schedule H1 & X Registers (`/pharmacy/h1-register`):**
+   - Switch between the **Schedule H1 Register** and the separate **Schedule X Register** tabs (default 3-year IST window).
+   - Filter by Patient, Doctor, Reg No., Medicine, Batch, or Invoice No., paginate results, preview attached Rx scans (`/api/pharmacy/uploads/[id]`), or click **Export CSV** for formula-safe spreadsheet exports.
+   - Click any Invoice Number to verify its full Rule 65 **80mm / A5 / A4** copy or Credit Note at `/pharmacy/invoices/[id]/print`.
+2. **Review Daily Closing & Tax Reconciliation (`/pharmacy/close-shop`):**
+   - Verify cash drawer count vs. expected cash/UPI/card/credit totals (COGS and profit remain strictly `OWNER`-only).
 2. **Verify Tax & Audit Compliance (API / Ledger):**
    - Check `GET /api/pharmacy/invoices` for CGST/SGST vs. IGST reconciliation, round-off, and return tracking.
    - Verify `isSample = true` GRN items are excluded from ITC (GSTR-2B).

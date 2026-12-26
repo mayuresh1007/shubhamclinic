@@ -40,6 +40,37 @@ export const scheduleH1CaptureSchema = z.object({
   batchNumber: z.string().trim().min(1),
   dispensedQtyUnits: baseUnitQtySchema,
   prescriptionImageUrl: z.string().url().optional().or(z.literal("")),
+  prescriptionDocumentId: z.string().trim().min(1).optional().or(z.literal("")),
+});
+
+export const scheduleXCaptureSchema = z.object({
+  patientName: z.string().trim().min(2, "Patient full name is required for Schedule X."),
+  patientAge: z.number().int().min(0).max(130),
+  patientAddress: z.string().trim().min(5, "Patient address is required for Schedule X."),
+  patientIdProofType: z.enum(["AADHAAR", "PAN", "VOTER_ID", "DRIVING_LICENSE", "PASSPORT"]),
+  patientIdProofLast4: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9]{4}$/, "Enter only the last 4 characters of Patient ID proof (DPDP hygiene)."),
+  doctorName: z.string().trim().min(2, "Prescribing doctor name is required for Schedule X."),
+  doctorQualification: z
+    .string()
+    .trim()
+    .min(2, "Doctor qualification is required for Schedule X."),
+  doctorRegNo: z
+    .string()
+    .trim()
+    .min(3, "Medical council registration number is required for Schedule X."),
+  medicineName: z.string().trim().min(2),
+  batchNumber: z.string().trim().min(1),
+  dispensedQtyUnits: baseUnitQtySchema,
+  duplicateRxRetained: z.literal(true, {
+    errorMap: () => ({
+      message: "Confirm duplicate signed Schedule X prescription is retained for 2 years.",
+    }),
+  }),
+  prescriptionImageUrl: z.string().url().optional().or(z.literal("")),
+  prescriptionDocumentId: z.string().trim().min(1).optional().or(z.literal("")),
 });
 
 export const checkoutCartItemSchema = z.object({

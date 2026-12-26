@@ -15,10 +15,10 @@
 ```text
 vercel.json                 # Pins Vercel Serverless Functions to sin1 (Singapore) and runs `npx prisma generate && npm run build`
 prisma/
-  schema.prisma             # 14 core multi-tenant tables + enums
+  schema.prisma             # 21 core multi-tenant tables + enums + DB append-only triggers
   seed.ts                   # Demo tenant, 6 RBAC users, 2 distributors, 50 medicines, batches & samples
   seed-data/medicines.ts    # 50 realistic Indian medicines (OTC/H/H1, 0/5/12/18% GST)
-  migrations/               # 0001_init, 0002_clinic_opd_erx, 0003_distributor_audit_actions, 0004_optional_phone_and_family_group
+  migrations/               # 0001..0010 (Sprint 1..6 additive migrations incl. immutability triggers)
 src/
   middleware.ts             # Edge HMAC session gate, host-based surface isolation (CLINIC/PHARMACY/COMBINED) & header injection
   app/
@@ -32,14 +32,15 @@ src/
     auth/                   # login-form (surface-filtered branding & dev quick-fill)
     clinic/                 # clinic-nav (Clinic-only), opd-workspace, erx-builder, print-controls
     onboarding/             # guided-tour (role-, surface-, and route-aware walkthrough)
-    pharmacy/               # pharmacy-nav (Medical Store-only + React Query alert badge), pos-workspace, grn-workspace, alerts-workspace, distributor-modal, schedule-h1-modal, invoice-print-controls
+    pharmacy/               # pharmacy-nav (Medical Store-only + React Query alert badge), pos-workspace, returns-workspace, close-shop-workspace, compliance-registers-workspace, grn-workspace, alerts-workspace, distributor-modal, schedule-h1-modal, invoice-print-controls
     shared/                 # cross-app-switch (OWNER-only switcher, hidden on isolated hosts)
     ui/                     # badge (<span>), button, card, input, label
   lib/
     db.ts                   # Global singleton PrismaClient (@prisma/adapter-pg + pg, max 5, IPv4-first + c-ares fallback for Neon)
     auth/                   # password, session, edge-session, server-session (React cache()), request-surface, rbac, api-guard
+    storage/                # document-storage (Neon Object Storage S3 PUT/GET + private .local-uploads/ fallback)
     domain/                 # app-surface, store-brand, tenant-brand-server, ist-date, salt-normalizer, upi, billing-math, fefo, invoice-number, opd-billing, erx-templates, tenant-display
-    pharmacy/               # pos-domain, grn-domain, inventory-alerts, stock-valuation, opening-stock-csv + __tests__/
+    pharmacy/               # pos-domain, pos-payment, substitutes, rx-dispense, parked-bills, schedule-x, hsn-summary, sales-return, daily-closing, csv-export, grn-domain, inventory-alerts, stock-valuation, opening-stock-csv + __tests__/
     validation/             # admin, inventory, compliance, rx-handoff (shared itemsJson contract), clinic, pharmacy
 ```
 
@@ -70,9 +71,14 @@ src/
 
 ---
 
-## 3. PostgreSQL & Prisma Data Model (18 Core Tables)
+## 3. PostgreSQL & Prisma Data Model (21 Core Tables)
 
-Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tenant-scoped transactional/master tables include `tenantId` with leading composite indexes (`@@index([tenantId, ...])`), `Decimal(12, 2)` for currency, `Int` for base stock units, and `clientTxnId` + `syncStatus` (`SYNCED` / `PENDING` / `CONFLICT`) for offline sync readiness (Migration `0005_sprint1_setup_master_and_brand` added setup/UPI/prefix/threshold columns on `tenants`, Min/Max/rack/salt/chronic fields on `medicines`, and `global_medicine_catalog`; Migration `0006_sprint2_opening_stock_audit_radar` added `sourceDistributorId`/quarantine fields on `inventory_batches`, `stock_audit_sessions`, `stock_audit_lines`, and append-only `stock_adjustments`):
+Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tenant-scoped transactional/master tables include `tenantId` with leading composite indexes (`@@index([tenantId, ...])`), `Decimal(12, 2)` for currency, `Int` for base stock units, and `clientTxnId` + `syncStatus` (`SYNCED` / `PENDING` / `CONFLICT`) for offline sync readiness. Migrations `0009_sprint5_schedule_x_uploads_triggers` & `0010_sprint6_returns_and_daily_closing` add:
+- **`uploaded_documents`** (`UploadedDocument`): Private Rx/GRN scan metadata (`storageBackend`, `storageKey`, `mimeType`, `sizeBytes`, `purpose`).
+- **`schedule_x_register`** (`ScheduleXRecord`): Separate statutory Schedule X register with `patientIdProofType`, DPDP `patientIdProofLast4` (4 chars only), `duplicateRxRetained`, and optional `prescriptionDocumentId`.
+- **`daily_closings`** (`DailyClosing`): Unique `(tenantId, closingDate)` IST end-of-day cash drawer reconciliation, sales/returns totals, expenses, and `OWNER`-gated COGS/gross/net profit.
+- **Additive return columns:** `sales_invoices.returnReason` and `sales_invoice_items.originalSalesInvoiceItemId` (indexed).
+- **Database Append-Only Triggers:** PostgreSQL triggers `trg_audit_logs_immutable`, `trg_schedule_h1_immutable`, `trg_schedule_x_immutable` (block `UPDATE`/`DELETE`), and `trg_sales_invoices_no_delete` (blocks `DELETE` on `isFinalized = true`).
 
 1. **`tenants`** (`Tenant`): Clinic & store profile, `gstin`, `stateCode` (`27`), `drugLicense20`/`20B`/`21`/`21B`, fiscal prefixes (`INV`, `OPD`).
 2. **`users`** (`User`): Staff accounts, `role`, `doctorQualification`, `medicalCouncilRegNo`, `tokenVersion`.
@@ -82,8 +88,8 @@ Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tena
 6. **`distributors`** (`Distributor`): Wholesale suppliers (`gstin`, `stateCode`, `drugLicenseNo`).
 7. **`medicines`** (`Medicine`): Catalog with `skuCode`, `barcode`, `brandName`, `genericName`, `hsnCode`, `gstRate`, `scheduleType` (`OTC`/`H`/`H1`/`X`), `unitsPerStrip`.
 8. **`inventory_batches`** (`InventoryBatch`): Base-unit stock (`initialUnits`, `availableUnits`), `expiryDate`, `mrpPerStrip`, `unitMrp`, `purchaseRatePerStrip`, `landedUnitCost`, `isSample`, `rackLocation`.
-9. **`purchase_invoices`** (`PurchaseInvoice`): GRN headers (`grnNumber`, `supplierInvoiceNo`, `isInterState`, GST totals).
-10. **`purchase_invoice_items`** (`PurchaseInvoiceItem`): GRN lines (`paidUnits`, `freeUnits`, `isSample`, `totalInvoiceCost`, `landedUnitCost`, GST breakdown).
+9. **`purchase_invoices`** (`PurchaseInvoice`): GRN headers (`grnNumber`, `supplierInvoiceNo`, `dueDate`, `isInterState`, `tradeDiscountAmount`, `cashDiscountAmount`, `paidAmount`, `sourceType`, GST totals).
+10. **`purchase_invoice_items`** (`PurchaseInvoiceItem`): GRN lines (`paidUnits`, `freeUnits`, `isSample`, `totalInvoiceCost`, `tradeDiscountPct`, `discountAmount`, `landedUnitCost`, `previousLandedUnitCost`, `rateVariancePct`, `marginPct`, GST breakdown).
 11. **`sales_invoices`** (`SalesInvoice`): Retail/B2B invoices (`invoiceNumber`, `fiscalYear`, `invoiceType`, GST totals, `roundOff`, `grandTotal`) + immutable Rule 65 snapshots (`snapshotStoreName`, `snapshotStoreGstin`, `snapshotDl20`..`21B`, patient & doctor snapshots).
 12. **`sales_invoice_items`** (`SalesInvoiceItem`): Line items (`qtyUnits`, `isLoose`, `snapshotMedicineName`, `snapshotHsnCode`, `snapshotBatchNumber`, `snapshotExpiryDate`, `snapshotUnitsPerStrip`, `snapshotMrpPerStrip`, `unitMrp`, `unitBilledPrice`, GST breakdown).
 13. **`schedule_h1_register`** (`ScheduleH1Record`): Append-only statutory H1 log with snapshot patient name/age/address, doctor name/qualification/reg no., medicine, batch, and dispensed base units.
@@ -135,12 +141,22 @@ Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tena
 | `/api/clinic/prescriptions/[id]/send-to-pharmacy` | `POST` | `prescriptions:write` | Set `pharmacyHandoffStatus = 'PENDING'`, mark consult `COMPLETED` |
 | `/api/pharmacy/catalog` | `GET` | `pos:bill \| inventory:grn \| inventory:adjust` | Search medicines (`q` or exact `barcode`), return batches, `stockStatus`, & `recommendedBatchId` |
 | `/api/pharmacy/alerts` | `GET` | `pos:bill \| inventory:grn \| inventory:adjust \| reports:gst` | Evaluate low/out-of-stock (`sellableUnits <= reorderLevelUnits`) & expired/near-expiry batches (`?nearExpiryDays=90`) |
-| `/api/pharmacy/pending-prescriptions` | `GET` | `pos:bill` | Pull Clinic `PENDING` e-Rx queue resolved with FEFO batches |
-| `/api/pharmacy/invoices` | `GET`, `POST` | GET: `pos:bill \| reports:gst \| h1_register:read`; POST: `pos:bill` | List sales invoices / atomic POS checkout + stock decrement + H1 register + audit logs |
+| `/api/pharmacy/pending-prescriptions` | `GET` | `pos:bill` | Pull Clinic `PENDING` / `PARTIAL` e-Rx queue resolved with FEFO batches & remaining units |
+| `/api/pharmacy/substitutes` | `GET` | `pos:bill` | Exact `normalizedSaltKey` in-stock substitute finder (`marginPct` strictly gated on `purchase_rates:read`) |
+| `/api/pharmacy/upi-config` | `GET` | `pos:bill` | Store UPI VPA & payee name for local dynamic `upi://pay` QR generation |
+| `/api/pharmacy/invoices` | `GET`, `POST` | GET: `pos:bill \| reports:gst \| h1_register:read`; POST: `pos:bill` | List sales invoices & credit notes / atomic POS checkout (split amounts, `snapshotLandedUnitCost`, index-safe H1 & Schedule X rows, tenant-scoped `prescriptionDocumentId` check, `PARTIAL`/`DISPENSED` Rx update) |
+| `/api/pharmacy/uploads` | `POST` | `pos:bill \| inventory:grn \| h1_register:write` | Private multipart upload (JPEG/PNG/WEBP/PDF, magic-byte check, 5 MB max) via Neon Object Storage or `.local-uploads/` fallback |
+| `/api/pharmacy/uploads/[id]` | `GET` | `h1_register:read \| pos:bill \| inventory:grn` | Tenant-scoped authenticated streaming with `X-Content-Type-Options: nosniff` |
+| `/api/pharmacy/returns/lookup` | `GET` | `pos:return \| pos:bill` | Search finalized `SALE` bills and compute remaining returnable units per line |
+| `/api/pharmacy/returns` | `GET`, `POST` | GET: `pos:return \| reports:gst \| pos:bill`; POST: `pos:return` | List / issue sequential GST Credit Notes (`CN/YY-YY/xxxxx`), pro-rata GST reversal, atomic batch restoration, `INVOICE_RETURNED` audit |
+| `/api/pharmacy/daily-closing` | `GET`, `POST` | `pos:bill \| tenant:manage \| reports:gst` | IST day-end reconciliation & tomorrow's actions; COGS/Gross/Net profit strictly gated on `purchase_rates:read`; `409` on duplicate closingDate |
 | `/api/pharmacy/distributors` | `GET`, `POST` | GET: `inventory:grn \| reports:gst`; POST: `inventory:grn \| tenant:manage` | List tenant distributors (`?includeInactive=true` optional) / create supplier (`DISTRIBUTOR_CREATED` audit log) |
 | `/api/pharmacy/distributors/[id]` | `PATCH` | `inventory:grn \| tenant:manage` | Edit supplier details or toggle `isActive` (`DISTRIBUTOR_UPDATED` audit log) |
-| `/api/pharmacy/grn` | `GET`, `POST` | GET: `inventory:grn \| purchase_rates:read \| reports:gst`; POST: `inventory:grn` | List GRNs (cost fields gated on `purchase_rates:read`) / post GRN & upsert batches |
-| `/api/pharmacy/h1-register` | `GET` | `h1_register:read` | Fetch statutory Schedule H1 register rows |
+| `/api/pharmacy/grn` | `GET`, `POST` | GET: `inventory:grn \| purchase_rates:read \| reports:gst`; POST: `inventory:grn` | List GRNs (cost/discount/margin fields gated on `purchase_rates:read`) / post GRN with weighted-avg batch cost & rate/margin checks |
+| `/api/pharmacy/grn/last-rates` | `GET` | `purchase_rates:read` | `OWNER`-only latest non-sample landed unit costs + alert thresholds |
+| `/api/pharmacy/samples` | `GET` | `inventory:grn \| reports:gst \| h1_register:read \| purchase_rates:read` | Doctor Sample batches (`isSample = true`) & sample GRN history (excluded from ITC) |
+| `/api/pharmacy/h1-register` | `GET` | `h1_register:read` | Searchable, paginated statutory Schedule H1 register (default 3-yr IST window, `?format=csv` formula-safe export) |
+| `/api/pharmacy/x-register` | `GET` | `h1_register:read` | Separate statutory Schedule X register (default 3-yr IST window, ID proof last-4, dup Rx flag, `?format=csv` export) |
 | `/api/admin/settings` | `GET`, `PATCH` | `tenant:manage` | Read/update single-store setup, GSTIN, DL `20`/`20B`/`21`/`21B`, prefixes, print default, UPI VPA & alert thresholds |
 | `/api/admin/staff` | `GET`, `POST` | `users:manage` | List/create staff accounts with `scrypt` hashed passwords |
 | `/api/admin/staff/[id]` | `PATCH` | `users:manage` | Update staff role/profile, deactivate, reset password, or revoke sessions (`tokenVersion++`) |

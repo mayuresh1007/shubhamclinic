@@ -14,6 +14,8 @@ import {
   getNextSequenceNumber,
 } from "@/lib/domain/invoice-number";
 import { getMedicalStoreDisplayName } from "@/lib/domain/tenant-display";
+import { calculatePosPaymentSplit } from "@/lib/pharmacy/pos-payment";
+import { evaluateRxHandoffOutcome } from "@/lib/pharmacy/rx-dispense";
 import {
   buildPosInvoiceCalculation,
   InsufficientStockError,
@@ -21,7 +23,12 @@ import {
   ScheduleH1ValidationError,
   validateScheduleH1ForCheckout,
 } from "@/lib/pharmacy/pos-domain";
+import {
+  ScheduleXValidationError,
+  validateScheduleXForCheckout,
+} from "@/lib/pharmacy/schedule-x";
 import { pharmacyPosCheckoutRequestSchema } from "@/lib/validation/pharmacy";
+import { parseRxItemsJson } from "@/lib/validation/rx-handoff";
 
 function decimalFromPaise(paise: bigint): Prisma.Decimal {
   return new Prisma.Decimal(paiseToRupees(paise));
@@ -43,7 +50,16 @@ export const GET = withAnyPermission(
         invoiceNumber: true,
         fiscalYear: true,
         invoiceType: true,
+        originalInvoiceId: true,
+        returnReason: true,
         paymentMode: true,
+        paymentStatus: true,
+        cashAmount: true,
+        upiAmount: true,
+        cardAmount: true,
+        creditAmount: true,
+        paidAmount: true,
+        customerPhone: true,
         isInterState: true,
         taxableValue: true,
         discountAmount: true,
@@ -66,7 +82,10 @@ export const GET = withAnyPermission(
           },
         },
         _count: {
-          select: { scheduleH1Records: true },
+          select: {
+            scheduleH1Records: true,
+            scheduleXRecords: true,
+          },
         },
       },
     });
@@ -84,7 +103,7 @@ export const POST = withPermission(
     if (input.clientTxnId) {
       const existing = await prisma.salesInvoice.findFirst({
         where: tenantScope({ clientTxnId: input.clientTxnId }),
-        include: { items: true, scheduleH1Records: true },
+        include: { items: true, scheduleH1Records: true, scheduleXRecords: true },
       });
       if (existing) {
         return NextResponse.json({ invoice: existing, idempotent: true });
@@ -141,7 +160,6 @@ export const POST = withPermission(
         const medMap = new Map(medicines.map((m) => [m.id, m]));
 
         const today = new Date();
-        // Track remaining availableUnits per batch across multiple lines in the same cart
         const remainingUnitsByBatch = new Map<string, number>();
 
         const resolvedLines = input.items.map((reqItem) => {
@@ -162,6 +180,7 @@ export const POST = withPermission(
               isQuarantined: b.isQuarantined,
               mrpPerStripPaise: rupeesToPaise(b.mrpPerStrip.toFixed(2)),
               unitMrpPaise: rupeesToPaise(b.unitMrp.toFixed(2)),
+              landedUnitCostDecimal: b.landedUnitCost,
               rackLocation: b.rackLocation,
             };
           });
@@ -202,7 +221,9 @@ export const POST = withPermission(
             isSample: chosenBatch.isSample,
             isQuarantined: chosenBatch.isQuarantined,
             stripMrpPaise: chosenBatch.mrpPerStripPaise,
+            landedUnitCostDecimal: chosenBatch.landedUnitCostDecimal,
             unitsPerStrip: med.unitsPerStrip,
+            skuCode: med.skuCode,
             qtyUnits: reqItem.qtyUnits,
             gstRatePercent: Number(med.gstRate.toString()) as GstRatePercent,
             billedLineGrossPaise: billedGrossPaise,
@@ -215,16 +236,55 @@ export const POST = withPermission(
           today,
         });
 
-        // Validate Schedule H1 requirements BEFORE mutating stock or saving invoice
+        let paymentSplit;
+        try {
+          paymentSplit = calculatePosPaymentSplit({
+            grandTotalPaise: calculation.totals.grandTotalPaise,
+            paymentMode: input.paymentMode,
+            cashPaise: input.cashAmount ? rupeesToPaise(input.cashAmount) : 0n,
+            upiPaise: input.upiAmount ? rupeesToPaise(input.upiAmount) : 0n,
+            cardPaise: input.cardAmount ? rupeesToPaise(input.cardAmount) : 0n,
+            creditPaise: input.creditAmount ? rupeesToPaise(input.creditAmount) : 0n,
+          });
+        } catch (err) {
+          throw new DomainError(err instanceof Error ? err.message : "Invalid payment split.", 400);
+        }
+
+        const scheduleCartItems = calculation.lines.map((l) => ({
+          medicineName: l.medicineName,
+          batchNumber: l.batchNumber,
+          scheduleType: l.scheduleType,
+          qtyUnits: l.qtyUnits,
+        }));
+
+        // Validate Schedule H1 AND Schedule X compliance BEFORE mutating stock or saving invoice
         const h1Entries = validateScheduleH1ForCheckout(
-          calculation.lines.map((l) => ({
-            medicineName: l.medicineName,
-            batchNumber: l.batchNumber,
-            scheduleType: l.scheduleType,
-            qtyUnits: l.qtyUnits,
-          })),
+          scheduleCartItems,
           input.scheduleH1Entries,
         );
+        const xEntries = validateScheduleXForCheckout(
+          scheduleCartItems,
+          input.scheduleXEntries,
+        );
+
+        // Verify any attached Rx upload IDs belong strictly to this tenant
+        const referencedDocIds = Array.from(
+          new Set(
+            [
+              ...h1Entries.map((e) => e.prescriptionDocumentId?.trim() ?? ""),
+              ...xEntries.map((e) => e.prescriptionDocumentId?.trim() ?? ""),
+            ].filter(Boolean),
+          ),
+        );
+        if (referencedDocIds.length > 0) {
+          const validDocs = await tx.uploadedDocument.findMany({
+            where: tenantScope({ id: { in: referencedDocIds } }),
+            select: { id: true },
+          });
+          if (validDocs.length !== referencedDocIds.length) {
+            throw new DomainError("Attached prescription document was not found for this store.", 400);
+          }
+        }
 
         // Atomically decrement integer base-unit stock from inventory_batches
         for (const line of calculation.lines) {
@@ -239,19 +299,17 @@ export const POST = withPermission(
             },
           });
           if (updated.count !== 1) {
-            throw new InsufficientStockError(
-              line.batchNumber,
-              0,
-              line.qtyUnits,
-            );
+            throw new InsufficientStockError(line.batchNumber, 0, line.qtyUnits);
           }
         }
 
         const fiscalYear = getIndianFiscalYear(today);
         const [existingCount, latestInvoice] = await Promise.all([
-          tx.salesInvoice.count({ where: tenantScope({ fiscalYear }) }),
+          tx.salesInvoice.count({
+            where: tenantScope({ fiscalYear, invoiceType: "SALE" as const }),
+          }),
           tx.salesInvoice.findFirst({
-            where: tenantScope({ fiscalYear }),
+            where: tenantScope({ fiscalYear, invoiceType: "SALE" as const }),
             orderBy: { invoiceNumber: "desc" },
             select: { invoiceNumber: true },
           }),
@@ -263,7 +321,12 @@ export const POST = withPermission(
         );
         await tx.tenant.update({
           where: { id: session.tenantId },
-          data: { lastInvoiceSeq: nextInvSeq },
+          data: {
+            lastInvoiceSeq: nextInvSeq,
+            ...(tenant.currentFiscalYear !== fiscalYear
+              ? { currentFiscalYear: fiscalYear, lastCreditNoteSeq: 0 }
+              : {}),
+          },
         });
         const invoiceNumber = formatSequentialDocNumber(
           tenant.invoicePrefix,
@@ -271,23 +334,29 @@ export const POST = withPermission(
           nextInvSeq,
         );
 
-        const firstH1 = h1Entries[0];
+        const firstControlled = h1Entries[0] ?? xEntries[0];
         const patientObj = linkedPatient ?? linkedRx?.patient ?? null;
         const explicitCustomerName = input.customerName?.trim();
         const useWalkInFallback = !explicitCustomerName || explicitCustomerName === "Walk-In Customer";
         const snapshotPatientName =
           patientObj?.fullName ??
-          (useWalkInFallback && firstH1 ? firstH1.patientName : explicitCustomerName || "Walk-In Customer");
-        const snapshotPatientAge = patientObj?.age ?? input.customerAge ?? firstH1?.patientAge ?? null;
+          (useWalkInFallback && firstControlled
+            ? firstControlled.patientName
+            : explicitCustomerName || "Walk-In Customer");
+        const snapshotPatientAge =
+          patientObj?.age ?? input.customerAge ?? firstControlled?.patientAge ?? null;
         const snapshotPatientAddress =
-          patientObj?.address ?? (input.customerAddress?.trim() || firstH1?.patientAddress || null);
+          patientObj?.address ??
+          (input.customerAddress?.trim() || firstControlled?.patientAddress || null);
         const snapshotDoctorName =
-          linkedRx?.doctor.fullName ?? (input.doctorName?.trim() || firstH1?.doctorName || null);
+          linkedRx?.doctor.fullName ??
+          (input.doctorName?.trim() || firstControlled?.doctorName || null);
         const snapshotDoctorQualification =
           linkedRx?.doctor.doctorQualification ??
-          (input.doctorQualification?.trim() || firstH1?.doctorQualification || null);
+          (input.doctorQualification?.trim() || firstControlled?.doctorQualification || null);
         const snapshotDoctorRegNo =
-          linkedRx?.doctor.medicalCouncilRegNo ?? (input.doctorRegNo?.trim() || firstH1?.doctorRegNo || null);
+          linkedRx?.doctor.medicalCouncilRegNo ??
+          (input.doctorRegNo?.trim() || firstControlled?.doctorRegNo || null);
 
         const invoice = await tx.salesInvoice.create({
           data: {
@@ -300,7 +369,14 @@ export const POST = withPermission(
             prescriptionId: linkedRx?.id ?? null,
             isInterState: input.isInterState,
             customerGstin: input.customerGstin || null,
+            customerPhone: input.customerPhone || patientObj?.phone || null,
             paymentMode: input.paymentMode,
+            paymentStatus: paymentSplit.paymentStatus,
+            cashAmount: decimalFromPaise(paymentSplit.cashPaise),
+            upiAmount: decimalFromPaise(paymentSplit.upiPaise),
+            cardAmount: decimalFromPaise(paymentSplit.cardPaise),
+            creditAmount: decimalFromPaise(paymentSplit.creditPaise),
+            paidAmount: decimalFromPaise(paymentSplit.paidPaise),
             taxableValue: decimalFromPaise(calculation.totals.taxablePaise),
             discountAmount: decimalFromPaise(calculation.totals.discountPaise),
             cgstAmount: decimalFromPaise(calculation.totals.cgstPaise),
@@ -315,6 +391,7 @@ export const POST = withPermission(
             snapshotDl21: tenant.drugLicense21,
             snapshotDl21B: tenant.drugLicense21B,
             snapshotPatientName,
+            snapshotPatientPhone: input.customerPhone || patientObj?.phone || null,
             snapshotPatientAge,
             snapshotPatientAddress,
             snapshotDoctorName,
@@ -324,7 +401,7 @@ export const POST = withPermission(
             clientTxnId: input.clientTxnId ?? null,
             createdById: session.userId,
             items: {
-              create: calculation.lines.map((line) => ({
+              create: calculation.lines.map((line, idx) => ({
                 tenantId: session.tenantId,
                 medicineId: line.medicineId,
                 batchId: line.batchId,
@@ -336,6 +413,7 @@ export const POST = withPermission(
                 snapshotExpiryDate: line.expiryDate,
                 snapshotUnitsPerStrip: line.unitsPerStrip,
                 snapshotMrpPerStrip: decimalFromPaise(line.stripMrpPaise),
+                snapshotLandedUnitCost: resolvedLines[idx]!.landedUnitCostDecimal,
                 unitMrp: decimalFromPaise(line.unitMrpPaise),
                 unitBilledPrice: decimalFromPaise(line.unitBilledPricePaise),
                 discountAmount: decimalFromPaise(line.discountPaise),
@@ -353,26 +431,28 @@ export const POST = withPermission(
           },
         });
 
-        // Create statutory Schedule H1 register rows
+        // Create statutory Schedule H1 register rows (index-safe even for duplicate medicine+batch lines)
         if (h1Entries.length > 0) {
-          for (const item of invoice.items) {
-            const matchedLine = calculation.lines.find(
-              (l) => l.medicineId === item.medicineId && l.batchId === item.batchId,
-            );
-            if (matchedLine?.scheduleType !== "H1") {
-              continue;
-            }
-            const h1 = h1Entries.find(
-              (entry) =>
+          const consumedH1EntryIdx = new Set<number>();
+          for (let idx = 0; idx < invoice.items.length; idx += 1) {
+            const item = invoice.items[idx]!;
+            const matchedLine = calculation.lines[idx];
+            if (matchedLine?.scheduleType !== "H1") continue;
+
+            const h1Idx = h1Entries.findIndex(
+              (entry, eIdx) =>
+                !consumedH1EntryIdx.has(eIdx) &&
                 entry.medicineName === item.snapshotMedicineName &&
                 entry.batchNumber === item.snapshotBatchNumber &&
                 entry.dispensedQtyUnits === item.qtyUnits,
             );
-            if (!h1) {
+            if (h1Idx < 0) {
               throw new ScheduleH1ValidationError(
                 `Missing Schedule H1 record for ${item.snapshotMedicineName}.`,
               );
             }
+            consumedH1EntryIdx.add(h1Idx);
+            const h1 = h1Entries[h1Idx]!;
             await tx.scheduleH1Record.create({
               data: {
                 tenantId: session.tenantId,
@@ -390,6 +470,56 @@ export const POST = withPermission(
                 batchNumber: h1.batchNumber,
                 dispensedQtyUnits: h1.dispensedQtyUnits,
                 prescriptionImageUrl: h1.prescriptionImageUrl || null,
+                prescriptionDocumentId: h1.prescriptionDocumentId || null,
+                recordedById: session.userId,
+              },
+            });
+          }
+        }
+
+        // Create separate statutory Schedule X register rows (index-safe matching)
+        if (xEntries.length > 0) {
+          const consumedXEntryIdx = new Set<number>();
+          for (let idx = 0; idx < invoice.items.length; idx += 1) {
+            const item = invoice.items[idx]!;
+            const matchedLine = calculation.lines[idx];
+            if (matchedLine?.scheduleType !== "X") continue;
+
+            const xIdx = xEntries.findIndex(
+              (entry, eIdx) =>
+                !consumedXEntryIdx.has(eIdx) &&
+                entry.medicineName === item.snapshotMedicineName &&
+                entry.batchNumber === item.snapshotBatchNumber &&
+                entry.dispensedQtyUnits === item.qtyUnits,
+            );
+            if (xIdx < 0) {
+              throw new ScheduleXValidationError(
+                `Missing Schedule X record for ${item.snapshotMedicineName}.`,
+              );
+            }
+            consumedXEntryIdx.add(xIdx);
+            const xRec = xEntries[xIdx]!;
+            await tx.scheduleXRecord.create({
+              data: {
+                tenantId: session.tenantId,
+                salesInvoiceId: invoice.id,
+                salesInvoiceItemId: item.id,
+                medicineId: item.medicineId,
+                batchId: item.batchId,
+                patientName: xRec.patientName,
+                patientAge: xRec.patientAge,
+                patientAddress: xRec.patientAddress,
+                patientIdProofType: xRec.patientIdProofType,
+                patientIdProofLast4: xRec.patientIdProofLast4.toUpperCase(),
+                doctorName: xRec.doctorName,
+                doctorQualification: xRec.doctorQualification,
+                doctorRegNo: xRec.doctorRegNo,
+                medicineName: xRec.medicineName,
+                batchNumber: xRec.batchNumber,
+                dispensedQtyUnits: xRec.dispensedQtyUnits,
+                duplicateRxRetained: xRec.duplicateRxRetained,
+                prescriptionImageUrl: xRec.prescriptionImageUrl || null,
+                prescriptionDocumentId: xRec.prescriptionDocumentId || null,
                 recordedById: session.userId,
               },
             });
@@ -397,7 +527,17 @@ export const POST = withPermission(
         }
 
         if (linkedRx) {
-          // Atomic handoff transition guard prevents double-dispensing the same e-Rx concurrently
+          const parsedRxItems = parseRxItemsJson(linkedRx.itemsJson).items;
+          const handoffOutcome = evaluateRxHandoffOutcome(
+            parsedRxItems,
+            linkedRx.dispensedQtyJson,
+            resolvedLines.map((l) => ({
+              medicineId: l.medicineId,
+              skuCode: l.skuCode,
+              medicineName: l.medicineName,
+              qtyUnits: l.qtyUnits,
+            })),
+          );
           const transitioned = await tx.prescription.updateMany({
             where: {
               id: linkedRx.id,
@@ -405,8 +545,9 @@ export const POST = withPermission(
               pharmacyHandoffStatus: { in: ["PENDING", "PARTIAL"] },
             },
             data: {
-              pharmacyHandoffStatus: "DISPENSED",
-              status: "DISPENSED",
+              pharmacyHandoffStatus: handoffOutcome.nextStatus,
+              status: handoffOutcome.nextStatus,
+              dispensedQtyJson: handoffOutcome.nextDispensedMap as Prisma.InputJsonValue,
             },
           });
           if (transitioned.count !== 1) {
@@ -430,6 +571,7 @@ export const POST = withPermission(
               grandTotal: invoice.grandTotal.toFixed(2),
               itemCount: invoice.items.length,
               h1Count: h1Entries.length,
+              xCount: xEntries.length,
               prescriptionId: linkedRx?.id ?? null,
             },
           },
@@ -452,6 +594,23 @@ export const POST = withPermission(
           });
         }
 
+        if (xEntries.length > 0) {
+          await tx.auditLog.create({
+            data: {
+              tenantId: session.tenantId,
+              actorId: session.userId,
+              actorRole: session.role,
+              action: "SCHEDULE_X_RECORD_CREATED",
+              entityType: "schedule_x_register",
+              entityId: invoice.id,
+              afterJson: {
+                invoiceNumber: invoice.invoiceNumber,
+                xItemsCount: xEntries.length,
+              },
+            },
+          });
+        }
+
         return invoice;
       });
 
@@ -460,7 +619,8 @@ export const POST = withPermission(
       if (
         error instanceof ExpiredBatchError ||
         error instanceof InsufficientStockError ||
-        error instanceof ScheduleH1ValidationError
+        error instanceof ScheduleH1ValidationError ||
+        error instanceof ScheduleXValidationError
       ) {
         throw new DomainError(error.message, 400);
       }
