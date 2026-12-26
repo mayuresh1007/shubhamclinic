@@ -10,7 +10,9 @@ import {
   rupeesToPaise,
 } from "../src/lib/domain/billing-math";
 import { formatSequentialDocNumber } from "../src/lib/domain/invoice-number";
+import { normalizeSaltKey } from "../src/lib/domain/salt-normalizer";
 import { getMedicalStoreDisplayName } from "../src/lib/domain/tenant-display";
+import { GLOBAL_MEDICINE_CATALOG_SEED } from "./seed-data/global-catalog";
 import { DEMO_TENANT_SEED, SEED_MEDICINES } from "./seed-data/medicines";
 
 function addMonthsUtc(base: Date, months: number): Date {
@@ -211,6 +213,55 @@ async function main() {
     },
   });
 
+  // 3b. Global Indian Medicine Reference Catalog (no tenantId)
+  console.log(
+    `Seeding ${GLOBAL_MEDICINE_CATALOG_SEED.length} global Indian catalog medicines...`,
+  );
+  const globalCatalogByCode = new Map<
+    string,
+    { id: string; isChronic: boolean; defaultRefillDays: number | null }
+  >();
+  for (const item of GLOBAL_MEDICINE_CATALOG_SEED) {
+    const row = await prisma.globalMedicineCatalog.upsert({
+      where: { catalogCode: item.catalogCode },
+      update: {
+        brandName: item.brandName,
+        genericName: item.genericName,
+        normalizedSaltKey: item.normalizedSaltKey,
+        manufacturer: item.manufacturer,
+        composition: item.composition,
+        hsnCode: item.hsnCode,
+        gstRate: new Prisma.Decimal(String(item.gstRate)),
+        scheduleType: item.scheduleType,
+        dosageForm: item.dosageForm,
+        packLabel: item.packLabel,
+        unitsPerStrip: item.unitsPerStrip,
+        barcode: item.barcode ?? null,
+        isChronic: item.isChronic,
+        defaultRefillDays: item.defaultRefillDays ?? null,
+      },
+      create: {
+        catalogCode: item.catalogCode,
+        brandName: item.brandName,
+        genericName: item.genericName,
+        normalizedSaltKey: item.normalizedSaltKey,
+        manufacturer: item.manufacturer,
+        composition: item.composition,
+        hsnCode: item.hsnCode,
+        gstRate: new Prisma.Decimal(String(item.gstRate)),
+        scheduleType: item.scheduleType,
+        dosageForm: item.dosageForm,
+        packLabel: item.packLabel,
+        unitsPerStrip: item.unitsPerStrip,
+        barcode: item.barcode ?? null,
+        isChronic: item.isChronic,
+        defaultRefillDays: item.defaultRefillDays ?? null,
+      },
+      select: { id: true, isChronic: true, defaultRefillDays: true },
+    });
+    globalCatalogByCode.set(item.catalogCode, row);
+  }
+
   // 4. 50 Realistic Indian Medicines + FEFO Batches
   console.log(
     `Seeding ${SEED_MEDICINES.length} Indian medicines and batches...`,
@@ -237,7 +288,12 @@ async function main() {
     }
   >();
 
-  for (const med of SEED_MEDICINES) {
+  for (let medIdx = 0; medIdx < SEED_MEDICINES.length; medIdx += 1) {
+    const med = SEED_MEDICINES[medIdx]!;
+    const catalogCode = `IN-CAT-${String(medIdx + 1).padStart(3, "0")}`;
+    const globalRef = globalCatalogByCode.get(catalogCode);
+    const saltKey = normalizeSaltKey(med.composition, med.genericName);
+
     const medicine = await prisma.medicine.upsert({
       where: {
         tenantId_skuCode: { tenantId: tenant.id, skuCode: med.skuCode },
@@ -248,6 +304,7 @@ async function main() {
         genericName: med.genericName,
         manufacturer: med.manufacturer,
         composition: med.composition,
+        normalizedSaltKey: saltKey,
         hsnCode: med.hsnCode,
         gstRate: new Prisma.Decimal(String(med.gstRate)),
         scheduleType: med.scheduleType,
@@ -255,6 +312,10 @@ async function main() {
         packLabel: med.packLabel,
         unitsPerStrip: med.unitsPerStrip,
         reorderLevelUnits: med.reorderLevelUnits,
+        defaultRackLocation: med.rackLocation,
+        isChronic: globalRef?.isChronic ?? false,
+        defaultRefillDays: globalRef?.defaultRefillDays ?? null,
+        globalCatalogId: globalRef?.id ?? null,
       },
       create: {
         tenantId: tenant.id,
@@ -264,6 +325,7 @@ async function main() {
         genericName: med.genericName,
         manufacturer: med.manufacturer,
         composition: med.composition,
+        normalizedSaltKey: saltKey,
         hsnCode: med.hsnCode,
         gstRate: new Prisma.Decimal(String(med.gstRate)),
         scheduleType: med.scheduleType,
@@ -271,6 +333,10 @@ async function main() {
         packLabel: med.packLabel,
         unitsPerStrip: med.unitsPerStrip,
         reorderLevelUnits: med.reorderLevelUnits,
+        defaultRackLocation: med.rackLocation,
+        isChronic: globalRef?.isChronic ?? false,
+        defaultRefillDays: globalRef?.defaultRefillDays ?? null,
+        globalCatalogId: globalRef?.id ?? null,
       },
     });
 

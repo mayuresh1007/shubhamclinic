@@ -66,9 +66,40 @@ export const PATCH = withPermission(
       }
     }
 
-    const updated = await prisma.consultation.update({
-      where: { id: existing.id },
-      data: updateData,
+    const updated = await prisma.$transaction(async (tx) => {
+      const saved = await tx.consultation.update({
+        where: { id: existing.id },
+        data: updateData,
+      });
+
+      if (input.consultationFee !== undefined || input.paymentMode !== undefined) {
+        await tx.auditLog.create({
+          data: {
+            tenantId: session.tenantId,
+            actorId: session.userId,
+            actorRole: session.role,
+            action: "CONSULTATION_PAYMENT_UPDATED",
+            entityType: "consultations",
+            entityId: saved.id,
+            beforeJson: {
+              consultationFee: existing.consultationFee.toFixed(2),
+              paymentMode: existing.paymentMode,
+              paymentStatus: existing.paymentStatus,
+              cashAmount: existing.cashAmount.toFixed(2),
+              upiAmount: existing.upiAmount.toFixed(2),
+            },
+            afterJson: {
+              consultationFee: saved.consultationFee.toFixed(2),
+              paymentMode: saved.paymentMode,
+              paymentStatus: saved.paymentStatus,
+              cashAmount: saved.cashAmount.toFixed(2),
+              upiAmount: saved.upiAmount.toFixed(2),
+            },
+          },
+        });
+      }
+
+      return saved;
     });
 
     return NextResponse.json({ consultation: updated });

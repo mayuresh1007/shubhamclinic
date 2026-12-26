@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, HelpCircle, Sparkles, X } from "lucide-react
 import type { UserRole } from "@prisma/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LEGACY_TOUR_STORAGE_PREFIX } from "@/lib/domain/store-brand";
 
 export interface TourStep {
   id: string;
@@ -244,7 +245,7 @@ export function GuidedTour({
 }) {
   const section = getSectionKey(pathname);
   const steps = useMemo(() => getTourSteps(section, role), [section, role]);
-  const storageKey = `bramhanath_tour_seen_v1:${role}:${section}`;
+  const storageKey = `${LEGACY_TOUR_STORAGE_PREFIX}:${role}:${section}`;
 
   const [isOpen, setIsOpen] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);

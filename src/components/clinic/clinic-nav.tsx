@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, ShieldCheck, Stethoscope } from "lucide-react";
+import { LogOut, Settings, ShieldCheck, Stethoscope } from "lucide-react";
 import type { UserRole } from "@prisma/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GuidedTour } from "@/components/onboarding/guided-tour";
 import { CrossAppSwitch } from "@/components/shared/cross-app-switch";
+import { resolveStoreBrand } from "@/lib/domain/store-brand";
 
 const CLINIC_NAV_LINKS = [
   {
@@ -22,19 +23,28 @@ const CLINIC_NAV_LINKS = [
     icon: ShieldCheck,
     roles: ["OWNER", "DOCTOR"] as const,
   },
+  {
+    href: "/setup",
+    label: "Setup",
+    icon: Settings,
+    roles: ["OWNER"] as const,
+  },
 ] as const;
 
 export function ClinicNav({
   fullName,
   role,
+  brandName,
   showCrossAppSwitch = false,
 }: {
   fullName: string;
   role: UserRole;
+  brandName?: string | null;
   showCrossAppSwitch?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const clinicTitle = brandName?.trim() || resolveStoreBrand().clinicName;
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -48,7 +58,7 @@ export function ClinicNav({
         <div className="flex flex-wrap items-center gap-4">
           <Link href="/clinic" className="flex items-center gap-2 font-semibold text-slate-900">
             <Stethoscope className="h-5 w-5 text-teal-700" />
-            <span>Bramhanath Care Clinic</span>
+            <span>{clinicTitle}</span>
           </Link>
 
           <nav className="flex flex-wrap items-center gap-1" aria-label="Clinic workspace">

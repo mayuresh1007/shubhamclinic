@@ -13,6 +13,7 @@ import {
   getIndianFiscalYear,
   getNextSequenceNumber,
 } from "@/lib/domain/invoice-number";
+import { getIstDateString } from "@/lib/domain/ist-date";
 import { buildGrnInvoiceCalculation } from "@/lib/pharmacy/grn-domain";
 import { createGrnRequestSchema } from "@/lib/validation/pharmacy";
 
@@ -136,7 +137,8 @@ export const POST = withPermission(
         }
 
         const expiryDate = new Date(`${line.expiryDate}T00:00:00.000Z`);
-        if (expiryDate <= new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z")) {
+        const todayIstDate = new Date(`${getIstDateString()}T00:00:00.000Z`);
+        if (expiryDate <= todayIstDate) {
           throw new DomainError(
             `Cannot receive expired batch ${line.batchNumber} (${line.expiryDate}).`,
             400,

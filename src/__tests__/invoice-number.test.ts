@@ -7,8 +7,11 @@ import {
 } from "@/lib/domain/invoice-number";
 
 describe("Indian FY sequential document numbering", () => {
-  it("rolls over cleanly on April 1", () => {
-    expect(getIndianFiscalYear(new Date("2026-03-31T23:59:59.000Z"))).toBe("25-26");
+  it("rolls over cleanly on April 1 00:00 IST (Asia/Kolkata)", () => {
+    // 2026-03-31 18:29:59 UTC == 2026-03-31 23:59:59 IST -> FY 25-26
+    expect(getIndianFiscalYear(new Date("2026-03-31T18:29:59.000Z"))).toBe("25-26");
+    // 2026-03-31 18:30:00 UTC == 2026-04-01 00:00:00 IST -> FY 26-27
+    expect(getIndianFiscalYear(new Date("2026-03-31T18:30:00.000Z"))).toBe("26-27");
     expect(getIndianFiscalYear(new Date("2026-04-01T00:00:00.000Z"))).toBe("26-27");
     expect(getIndianFiscalYear(new Date("2026-12-21T00:00:00.000Z"))).toBe("26-27");
     expect(getIndianFiscalYear(new Date("2027-01-15T00:00:00.000Z"))).toBe("26-27");

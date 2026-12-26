@@ -3,13 +3,15 @@ import { prisma } from "@/lib/db";
 import { hasPermission } from "@/lib/auth/rbac";
 import { getRequestAppSurface } from "@/lib/auth/request-surface";
 import { getVerifiedServerSession } from "@/lib/auth/server-session";
+import { getServerStoreBrand } from "@/lib/domain/tenant-brand-server";
 import { PharmacyNav } from "@/components/pharmacy/pharmacy-nav";
 import { GrnWorkspace } from "@/components/pharmacy/grn-workspace";
 
 export default async function PurchaseGrnPage() {
-  const [surface, session] = await Promise.all([
+  const [surface, session, brand] = await Promise.all([
     getRequestAppSurface(),
     getVerifiedServerSession(),
+    getServerStoreBrand(),
   ]);
   if (!session) {
     redirect("/login");
@@ -21,6 +23,7 @@ export default async function PurchaseGrnPage() {
         <PharmacyNav
           fullName={session.fullName}
           role={session.role}
+          brandName={brand.medicalStoreName}
           showCrossAppSwitch={surface === "COMBINED"}
         />
         <main className="mx-auto max-w-xl px-6 py-16">
@@ -46,6 +49,7 @@ export default async function PurchaseGrnPage() {
       <PharmacyNav
         fullName={session.fullName}
         role={session.role}
+        brandName={brand.medicalStoreName}
         showCrossAppSwitch={surface === "COMBINED"}
       />
       <GrnWorkspace tenantStateCode={tenant?.stateCode ?? "27"} />

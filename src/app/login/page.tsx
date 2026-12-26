@@ -1,4 +1,5 @@
 import { getRequestAppSurface } from "@/lib/auth/request-surface";
+import { getServerStoreBrand } from "@/lib/domain/tenant-brand-server";
 import { LoginForm, type DemoAccountOption } from "@/components/auth/login-form";
 
 const ALL_DEMO_ACCOUNTS: readonly DemoAccountOption[] = [
@@ -29,7 +30,11 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  const [surface, params] = await Promise.all([getRequestAppSurface(), searchParams]);
+  const [surface, params, brand] = await Promise.all([
+    getRequestAppSurface(),
+    searchParams,
+    getServerStoreBrand(),
+  ]);
 
   const demoAccounts =
     process.env.NODE_ENV === "production"
@@ -50,5 +55,12 @@ export default async function LoginPage({
         : "That account does not have access to the Medical Store portal. Please sign in with a Pharmacy or Owner account."
       : null;
 
-  return <LoginForm surface={surface} demoAccounts={demoAccounts} initialError={initialError} />;
+  return (
+    <LoginForm
+      surface={surface}
+      tenantName={brand.fullName}
+      demoAccounts={demoAccounts}
+      initialError={initialError}
+    />
+  );
 }

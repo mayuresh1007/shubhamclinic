@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { hasPermission, scopeToTenant } from "@/lib/auth/rbac";
 import { getRequestAppSurface } from "@/lib/auth/request-surface";
 import { getVerifiedServerSession } from "@/lib/auth/server-session";
+import { getServerStoreBrand } from "@/lib/domain/tenant-brand-server";
 import { ClinicNav } from "@/components/clinic/clinic-nav";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,10 +14,11 @@ export default async function ClinicH1AuditPage({
 }: {
   searchParams: Promise<{ scope?: string }>;
 }) {
-  const [surface, session, params] = await Promise.all([
+  const [surface, session, params, brand] = await Promise.all([
     getRequestAppSurface(),
     getVerifiedServerSession(),
     searchParams,
+    getServerStoreBrand(),
   ]);
   if (!session) {
     redirect("/login");
@@ -28,6 +30,7 @@ export default async function ClinicH1AuditPage({
         <ClinicNav
           fullName={session.fullName}
           role={session.role}
+          brandName={brand.clinicName}
           showCrossAppSwitch={surface === "COMBINED"}
         />
         <main className="mx-auto max-w-xl px-6 py-16">
@@ -66,6 +69,7 @@ export default async function ClinicH1AuditPage({
       <ClinicNav
         fullName={session.fullName}
         role={session.role}
+        brandName={brand.clinicName}
         showCrossAppSwitch={surface === "COMBINED"}
       />
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">

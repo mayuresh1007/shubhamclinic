@@ -1,4 +1,5 @@
 import type { UserRole } from "@prisma/client";
+import { resolveStoreBrand } from "./store-brand";
 
 export type AppSurface = "CLINIC" | "PHARMACY" | "COMBINED";
 
@@ -120,11 +121,15 @@ export function isSafeInternalRedirect(
   return isPathAllowedOnSurface(pathname, surface);
 }
 
-export function getSurfaceMeta(surface: AppSurface): {
+export function getSurfaceMeta(
+  surface: AppSurface,
+  tenantName?: string | null,
+): {
   title: string;
   subtitle: string;
   badge: string;
 } {
+  const brand = resolveStoreBrand(tenantName);
   if (surface === "CLINIC") {
     return {
       title: "Clinic OPD & e-Rx Portal",
@@ -140,7 +145,7 @@ export function getSurfaceMeta(surface: AppSurface): {
     };
   }
   return {
-    title: "Bramhanath Care Clinic & Medicals",
+    title: brand.fullName,
     subtitle: "Independent Clinic OPD and Medical Store workspaces with role-based access control.",
     badge: "Staff Sign In",
   };

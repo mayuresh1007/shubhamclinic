@@ -4,13 +4,15 @@ import { ArrowRight, Pill, ShieldCheck, Stethoscope } from "lucide-react";
 import { getRequestAppSurface } from "@/lib/auth/request-surface";
 import { getVerifiedServerSession } from "@/lib/auth/server-session";
 import { defaultRouteForRole, isRoleAllowedOnSurface } from "@/lib/domain/app-surface";
+import { getServerStoreBrand } from "@/lib/domain/tenant-brand-server";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default async function HomePage() {
-  const [surface, session] = await Promise.all([
+  const [surface, session, brand] = await Promise.all([
     getRequestAppSurface(),
     getVerifiedServerSession(),
+    getServerStoreBrand(),
   ]);
 
   if (session && isRoleAllowedOnSurface(session.role, surface)) {
@@ -26,7 +28,7 @@ export default async function HomePage() {
       <div className="w-full max-w-4xl space-y-8">
         <header className="space-y-3 text-center">
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <Badge>Bramhanath Care</Badge>
+            <Badge>{brand.shortName}</Badge>
             <Badge variant="secondary">Modular Workspaces</Badge>
             <Badge variant="warning">Rule 65 · Schedule H1 · Entry 74</Badge>
           </div>

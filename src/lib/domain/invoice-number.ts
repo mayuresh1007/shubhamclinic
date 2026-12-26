@@ -1,11 +1,13 @@
+import { getIstDateParts } from "./ist-date";
+
 /**
- * Computes Indian Financial Year label (April 1 to March 31).
- * Example: 2026-03-31 -> "25-26", 2026-04-01 -> "26-27".
+ * Computes Indian Financial Year label (April 1 00:00 IST to March 31 23:59:59 IST).
+ * Example: 2026-03-31 18:29 UTC (23:59 IST) -> "25-26",
+ *          2026-03-31 18:30 UTC (00:00 IST Apr 1) -> "26-27".
  */
 export function getIndianFiscalYear(date: Date = new Date()): string {
-  const year = date.getUTCFullYear();
-  const monthZeroIndexed = date.getUTCMonth(); // 0 = Jan, 3 = Apr
-  const startYear = monthZeroIndexed >= 3 ? year : year - 1;
+  const { year, month } = getIstDateParts(date); // month is 1-indexed (4 = April)
+  const startYear = month >= 4 ? year : year - 1;
   const endYear = startYear + 1;
   const fmt = (y: number) => String(y % 100).padStart(2, "0");
   return `${fmt(startYear)}-${fmt(endYear)}`;

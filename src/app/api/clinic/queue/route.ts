@@ -8,14 +8,12 @@ import {
   getIndianFiscalYear,
   getNextSequenceNumber,
 } from "@/lib/domain/invoice-number";
+import { getIstDayBoundsUtc } from "@/lib/domain/ist-date";
 import { calculateOpdConsultationBilling } from "@/lib/domain/opd-billing";
 import { createQueueTokenSchema } from "@/lib/validation/clinic";
 
-function getUtcDayBounds(dateStr?: string | null) {
-  const base = dateStr ? new Date(`${dateStr}T00:00:00.000Z`) : new Date();
-  const start = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate(), 0, 0, 0));
-  const end = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate(), 23, 59, 59, 999));
-  return { start, end };
+function getOpdDayBounds(dateStr?: string | null) {
+  return getIstDayBoundsUtc(dateStr);
 }
 
 function computeBalancePaise(row: {
@@ -96,7 +94,7 @@ export const GET = withPermission(
       });
     }
 
-    const { start, end } = getUtcDayBounds(searchParams.get("date"));
+    const { start, end } = getOpdDayBounds(searchParams.get("date"));
 
     const [consultations, doctors, tenant, unpaidAggRows] = await Promise.all([
       prisma.consultation.findMany({
@@ -269,7 +267,7 @@ export const POST = withPermission(
 
       const receiptNumber = formatSequentialDocNumber(currentTenant.opdPrefix, currentFy, nextOpdSeq);
 
-      const { start, end } = getUtcDayBounds();
+      const { start, end } = getOpdDayBounds();
       const maxTokenAgg = await tx.consultation.aggregate({
         where: tenantScope({ visitDate: { gte: start, lte: end } }),
         _max: { tokenNumber: true },

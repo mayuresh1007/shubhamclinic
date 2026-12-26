@@ -1,3 +1,5 @@
+import { getDbDateKeyMs, getIstCalendarDayStartMs } from "./ist-date";
+
 export interface FefoBatchCandidate {
   id: string;
   batchNumber: string;
@@ -15,21 +17,14 @@ export class ExpiredBatchError extends Error {
 }
 
 /**
- * Normalizes a Date to UTC calendar-day midnight for reliable expiry comparison.
- */
-function toUtcDayStartMs(date: Date): number {
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-}
-
-/**
- * Hard check: a batch is expired if expiryDate <= today.
+ * Hard check: a batch is expired if its calendar expiryDate <= today in IST (Asia/Kolkata).
  */
 export function isBatchExpired(expiryDate: Date, today: Date = new Date()): boolean {
-  return toUtcDayStartMs(expiryDate) <= toUtcDayStartMs(today);
+  return getDbDateKeyMs(expiryDate) <= getIstCalendarDayStartMs(today);
 }
 
 /**
- * Throws ExpiredBatchError if the batch cannot legally be billed today.
+ * Throws ExpiredBatchError if the batch cannot legally be billed today (IST).
  */
 export function assertBatchNotExpired(
   batch: Pick<FefoBatchCandidate, "batchNumber" | "expiryDate">,
@@ -42,7 +37,7 @@ export function assertBatchNotExpired(
 
 /**
  * FEFO auto-selection: returns the active, non-sample batch with earliest valid
- * expiryDate > today and availableUnits > 0.
+ * expiryDate > today (IST) and availableUnits > 0.
  */
 export function selectFefoBatch<T extends FefoBatchCandidate>(
   batches: readonly T[],
@@ -56,6 +51,6 @@ export function selectFefoBatch<T extends FefoBatchCandidate>(
     return null;
   }
 
-  eligible.sort((a, b) => toUtcDayStartMs(a.expiryDate) - toUtcDayStartMs(b.expiryDate));
+  eligible.sort((a, b) => getDbDateKeyMs(a.expiryDate) - getDbDateKeyMs(b.expiryDate));
   return eligible[0] ?? null;
 }

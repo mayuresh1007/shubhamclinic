@@ -21,12 +21,12 @@ Open `/login` and sign in using the accounts below (note: `mayuresh@shivalay.in`
 
 | Role                                | Name                              | Email                            | Default Home            | Top Nav Tabs Visible                                        |
 | :---------------------------------- | :-------------------------------- | :------------------------------- | :---------------------- | :---------------------------------------------------------- |
-| **`OWNER`** _(default on `/login`)_ | Mayuresh                          | `mayuresh@shivalay.in`           | `/clinic`               | Clinic: `Clinic OPD`, `H1 Audit` (+ `Medical Store →` switch); Pharmacy: `Pharmacy POS`, `Purchase GRN`, `Stock Alerts`, `H1 Register` (+ `Clinic OPD →` switch) |
+| **`OWNER`** *(default on `/login`)* | Mayuresh | `mayuresh@shivalay.in` | `/clinic` | Clinic: `Clinic OPD`, `H1 Audit`, `Setup` (+ `Medical Store →`); Pharmacy: `Pharmacy POS`, `GRN`, `Medicines`, `Alerts`, `H1`, `Staff`, `Audit`, `Setup` (+ `Clinic OPD →`) |
 | **`DOCTOR`**                        | Dr. Shubham (`BAMS`, `8855420665`) | `shubham@shivalay.in`            | `/clinic`               | `Clinic OPD`, `H1 Audit` (`/clinic/h1-audit`)                               |
 | **`RECEPTIONIST`**                  | Sneha Joshi                       | `reception@aarogyacare.example`  | `/clinic`               | `Clinic OPD`                                                                |
 | **`PHARMACIST`**                    | Vikram Patil                      | `pharmacist@aarogyacare.example` | `/pharmacy`             | `Pharmacy POS`, `Stock Alerts`, `H1 Register`                               |
-| **`INVENTORY_MANAGER`**             | Mahesh Shinde                     | `inventory@aarogyacare.example`  | `/pharmacy/grn`         | `Purchase GRN`, `Stock Alerts`, `H1 Register`                               |
-| **`ACCOUNTANT`**                    | Priya Nair                        | `accountant@aarogyacare.example` | `/pharmacy/h1-register` | `Stock Alerts`, `H1 Register`                                               |
+| **`INVENTORY_MANAGER`**             | Mahesh Shinde                     | `inventory@aarogyacare.example`  | `/pharmacy/grn`         | `GRN`, `Medicines`, `Alerts`, `H1`                                          |
+| **`ACCOUNTANT`**                    | Priya Nair                        | `accountant@aarogyacare.example` | `/pharmacy/h1-register` | `Alerts`, `H1`, `Audit`                                                     |
 
 ---
 
@@ -267,7 +267,10 @@ Meanwhile, **`INVENTORY_MANAGER`** / **`OWNER`** receives distributor stock at `
 #### Owner Key Capabilities & Oversight Workflows
 
 1. **Full Clinical & Counter Backup:** Can step into Reception (`/clinic`), Doctor consultation & e-Rx (`/clinic/erx/[id]`), or Pharmacist POS (`/pharmacy`) anytime.
-2. **Purchase Rate & Landed Cost Visibility (`/pharmacy/grn`):**
+2. **Single-Store Setup & Dynamic Branding (`/setup`):** Configure Store/Clinic Name (updates all headers, titles, and receipts automatically), GSTIN, Drug Licenses (`20`, `20B`, `21`, `21B`), default print format (`80mm`/`A5`/`A4`), default OPD fee, UPI VPA, document prefixes (`INV`/`OPD`/`DN`/`CN`/`PO`), and alert thresholds.
+3. **Medicine Master & Global Catalog Import (`/pharmacy/medicines`):** Add/edit SKUs, barcodes, HSN, GST %, Schedule (`OTC`/`H`/`H1`/`X`), Min/Max, rack default, and chronic refill days, or bulk-import from the 100-item pre-loaded Indian reference catalog (includes Schedule X examples).
+4. **Staff Accounts, Session Revocation & Audit Viewer (`/admin/staff`, `/admin/audit-logs`):** Add staff, change roles, deactivate accounts, force sign-out via `tokenVersion++`, and inspect IST-timestamped append-only `audit_logs`.
+5. **Purchase Rate & Landed Cost Visibility (`/pharmacy/grn`):**
    - Only `OWNER` sees **Total Invoice Cost**, **Effective Landed Unit Cost (`10+1` scheme savings)**, **Taxable Value**, **CGST/SGST/IGST**, and **Grand Total** in **Recent Purchase GRNs**.
    - Non-Owner roles (`INVENTORY_MANAGER`, `PHARMACIST`, `DOCTOR`, `RECEPTIONIST`, `ACCOUNTANT`) never see store purchase rates or profit margins.
 3. **Compliance Verification:** Can audit both Clinic Entry 74 receipts (`/clinic/receipts/[id]`), Pharmacy Rule 65 invoices (`/pharmacy/invoices/[id]/print`), and the Schedule H1 Register (`/pharmacy/h1-register`).

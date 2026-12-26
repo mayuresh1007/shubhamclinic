@@ -23,7 +23,10 @@ It supports **6 role-based staff accounts (RBAC)** enforced at both the Next.js 
 
 ## Core Features
 
-- **Multi-Tenant Isolation:** Every database table and query scopes by `tenantId` from the verified HTTP-only HMAC session (`cm_session`).
+- **Multi-Tenant Isolation:** Every tenant-scoped database table and query scopes by `tenantId` from the verified HTTP-only HMAC session (`cm_session`).
+- **Single-Store Setup, Dynamic Branding & Admin Controls:** Guided 4-step `/setup` wizard (`GSTIN`, DL `20`/`20B`/`21`/`21B`, prefixes, print format, UPI VPA, alert thresholds), single-source-of-truth branding (`src/lib/domain/store-brand.ts` + DB `Tenant.name` override), `/admin/staff` RBAC/session revocation (`tokenVersion++`), and `/admin/audit-logs` IST-timestamped viewer.
+- **Indian Medicine Master & Global Catalog:** `/pharmacy/medicines` full CRUD (barcodes, HSN, configurable GST `0/5/12/18%`, `OTC`/`H`/`H1`/`X`, Min/Max, rack default, chronic refill flags, normalized salt keys) plus 100-item pre-loaded Indian reference catalog import (including Schedule X examples).
+- **IST (`Asia/Kolkata`) Date Accuracy:** FEFO expiry blocking, OPD queue day bounds, FY rollover (April 1 `00:00 IST`), and audit logs all use `src/lib/domain/ist-date.ts`.
 - **Clinic OPD & Family Profiles:** Mobile-number family search, DPDP consent logging, sequential `UHID` & `OPD/YY-YY/xxxxx` Entry 74 GST-exempt receipts with exact-paisa Cash/UPI splits.
 - **Smart e-Rx & Handoff:** Vitals capture, 4 one-click clinical diagnosis templates, trilingual (`EN` / `MR` / `HI`) dosage instructions, branded A4/A5 print view, and one-click **Send to Pharmacy**.
 - **Keyboard-First Pharmacy POS:** `F2` / barcode scan / brand & salt search, live Clinic e-Rx pull (20-minute background polling + spinning manual refresh), FEFO auto-batch selection, hard block when `expiryDate <= today`, floored loose-tablet MRP caps, low-stock warnings, and `F10` checkout.

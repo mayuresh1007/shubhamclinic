@@ -22,15 +22,17 @@ export interface DemoAccountOption {
 
 export function LoginForm({
   surface,
+  tenantName,
   demoAccounts,
   initialError,
 }: {
   surface: AppSurface;
+  tenantName?: string | null;
   demoAccounts: readonly DemoAccountOption[];
   initialError?: string | null;
 }) {
   const router = useRouter();
-  const meta = getSurfaceMeta(surface);
+  const meta = getSurfaceMeta(surface, tenantName);
   const defaultAccount = demoAccounts[0];
 
   const [email, setEmail] = useState(

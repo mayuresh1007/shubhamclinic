@@ -4,12 +4,23 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, LogOut, PackagePlus, Pill, ShieldAlert } from "lucide-react";
+import {
+  BellRing,
+  ClipboardCheck,
+  Database,
+  LogOut,
+  PackagePlus,
+  Pill,
+  Settings,
+  ShieldAlert,
+  Users,
+} from "lucide-react";
 import type { UserRole } from "@prisma/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GuidedTour } from "@/components/onboarding/guided-tour";
 import { CrossAppSwitch } from "@/components/shared/cross-app-switch";
+import { resolveStoreBrand } from "@/lib/domain/store-brand";
 
 const ALERT_ROLES: readonly UserRole[] = [
   "OWNER",
@@ -27,36 +38,63 @@ const PHARMACY_NAV_LINKS = [
   },
   {
     href: "/pharmacy/grn",
-    label: "Purchase GRN",
+    label: "GRN",
     icon: PackagePlus,
     roles: ["OWNER", "INVENTORY_MANAGER"] as const,
   },
   {
+    href: "/pharmacy/medicines",
+    label: "Medicines",
+    icon: Database,
+    roles: ["OWNER", "INVENTORY_MANAGER"] as const,
+  },
+  {
     href: "/pharmacy/alerts",
-    label: "Stock Alerts",
+    label: "Alerts",
     icon: BellRing,
     roles: ["OWNER", "PHARMACIST", "INVENTORY_MANAGER", "ACCOUNTANT"] as const,
   },
   {
     href: "/pharmacy/h1-register",
-    label: "H1 Register",
+    label: "H1",
     icon: ShieldAlert,
     roles: ["OWNER", "PHARMACIST", "INVENTORY_MANAGER", "ACCOUNTANT"] as const,
+  },
+  {
+    href: "/admin/staff",
+    label: "Staff",
+    icon: Users,
+    roles: ["OWNER"] as const,
+  },
+  {
+    href: "/admin/audit-logs",
+    label: "Audit",
+    icon: ClipboardCheck,
+    roles: ["OWNER", "ACCOUNTANT"] as const,
+  },
+  {
+    href: "/setup",
+    label: "Setup",
+    icon: Settings,
+    roles: ["OWNER"] as const,
   },
 ] as const;
 
 export function PharmacyNav({
   fullName,
   role,
+  brandName,
   showCrossAppSwitch = false,
 }: {
   fullName: string;
   role: UserRole;
+  brandName?: string | null;
   showCrossAppSwitch?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
+  const storeTitle = brandName?.trim() || resolveStoreBrand().medicalStoreName;
 
   const canSeeAlerts = ALERT_ROLES.includes(role);
   const homeHref =
@@ -117,7 +155,7 @@ export function PharmacyNav({
         <div className="flex flex-wrap items-center gap-4">
           <Link href={homeHref} className="flex items-center gap-2 font-semibold text-slate-900">
             <Pill className="h-5 w-5 text-slate-900" />
-            <span>Bramhanath Medical Store</span>
+            <span>{storeTitle}</span>
           </Link>
 
           <nav className="flex flex-wrap items-center gap-1" aria-label="Medical Store workspace">

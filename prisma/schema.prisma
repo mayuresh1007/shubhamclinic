@@ -117,12 +117,18 @@ enum AuditAction {
   BATCH_CREATED
   GRN_POSTED
   CONSULTATION_CREATED
+  CONSULTATION_PAYMENT_UPDATED
   PRESCRIPTION_CREATED
   PATIENT_CREATED
   H1_RECORD_CREATED
   H1_RECORD_UPDATED
   USER_ROLE_CHANGED
   USER_REVOKED
+  USER_CREATED
+  USER_UPDATED
+  TENANT_SETTINGS_UPDATED
+  MEDICINE_CREATED
+  MEDICINE_UPDATED
   DISTRIBUTOR_CREATED
   DISTRIBUTOR_UPDATED
 }
@@ -146,12 +152,28 @@ model Tenant {
   pincode           String   @db.VarChar(10)
   phone             String
   email             String?
-  currentFiscalYear String   @default("26-27") @db.VarChar(5)
-  invoicePrefix     String   @default("INV") @db.VarChar(10)
-  opdPrefix         String   @default("OPD") @db.VarChar(10)
-  lastInvoiceSeq    Int      @default(0)
-  lastOpdSeq        Int      @default(0)
-  isActive          Boolean  @default(true)
+  currentFiscalYear     String    @default("26-27") @db.VarChar(5)
+  invoicePrefix         String    @default("INV") @db.VarChar(10)
+  opdPrefix             String    @default("OPD") @db.VarChar(10)
+  debitNotePrefix       String    @default("DN") @db.VarChar(10)
+  creditNotePrefix      String    @default("CN") @db.VarChar(10)
+  poPrefix              String    @default("PO") @db.VarChar(10)
+  lastInvoiceSeq        Int       @default(0)
+  lastOpdSeq            Int       @default(0)
+  lastDebitNoteSeq      Int       @default(0)
+  lastCreditNoteSeq     Int       @default(0)
+  lastPoSeq             Int       @default(0)
+  lastGrnSeq            Int       @default(0)
+  lastRxSeq             Int       @default(0)
+  setupCompletedAt      DateTime?
+  upiVpa                String?
+  upiPayeeName          String?
+  defaultPrintFormat    String    @default("THERMAL_80MM") @db.VarChar(20)
+  defaultOpdFee         Decimal   @default(100.00) @db.Decimal(12, 2)
+  lowMarginThresholdPct Decimal   @default(10.00) @db.Decimal(5, 2)
+  rateHikeAlertPct      Decimal   @default(5.00) @db.Decimal(5, 2)
+  nearExpiryAlertDays   Int       @default(90)
+  isActive              Boolean   @default(true)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -372,13 +394,20 @@ model Medicine {
   scheduleType      ScheduleType @default(OTC)
   dosageForm        DosageForm
   packLabel         String
-  unitsPerStrip     Int
-  reorderLevelUnits Int          @default(20)
-  isActive          Boolean      @default(true)
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
+  unitsPerStrip       Int
+  reorderLevelUnits   Int      @default(20)
+  maxStockLevelUnits  Int?
+  defaultRackLocation String?
+  normalizedSaltKey   String?
+  isChronic           Boolean  @default(false)
+  defaultRefillDays   Int?
+  globalCatalogId     String?
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
-  tenant               Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  tenant               Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  globalCatalog        GlobalMedicineCatalog? @relation(fields: [globalCatalogId], references: [id], onDelete: SetNull)
   batches              InventoryBatch[]
   purchaseInvoiceItems PurchaseInvoiceItem[]
   salesInvoiceItems    SalesInvoiceItem[]
@@ -387,9 +416,43 @@ model Medicine {
   @@unique([tenantId, skuCode])
   @@index([tenantId, brandName])
   @@index([tenantId, genericName])
+  @@index([tenantId, normalizedSaltKey])
   @@index([tenantId, scheduleType])
   @@index([tenantId, barcode])
   @@map("medicines")
+}
+
+// ============================================================================
+// 7b. global_medicine_catalog — Pre-loaded Indian reference catalog (no tenantId)
+// ============================================================================
+
+model GlobalMedicineCatalog {
+  id                String       @id @default(cuid())
+  catalogCode       String       @unique
+  brandName         String
+  genericName       String
+  normalizedSaltKey String
+  manufacturer      String
+  composition       String
+  hsnCode           String       @db.VarChar(8)
+  gstRate           Decimal      @db.Decimal(5, 2)
+  scheduleType      ScheduleType @default(OTC)
+  dosageForm        DosageForm
+  packLabel         String
+  unitsPerStrip     Int
+  barcode           String?
+  isChronic         Boolean      @default(false)
+  defaultRefillDays Int?
+  sourceVersion     String       @default("IN-v1")
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  tenantMedicines Medicine[]
+
+  @@index([brandName])
+  @@index([normalizedSaltKey])
+  @@index([scheduleType])
+  @@map("global_medicine_catalog")
 }
 
 // ============================================================================

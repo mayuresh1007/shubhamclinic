@@ -7,8 +7,8 @@ import {
   resolveAppSurfaceFromHost,
 } from "@/lib/domain/app-surface";
 
-const PROTECTED_API_PREFIXES = ["/api/patients", "/api/clinic", "/api/pharmacy"];
-const PROTECTED_PAGE_PREFIXES = ["/clinic", "/pharmacy"];
+const PROTECTED_API_PREFIXES = ["/api/patients", "/api/clinic", "/api/pharmacy", "/api/admin"];
+const PROTECTED_PAGE_PREFIXES = ["/clinic", "/pharmacy", "/setup", "/admin"];
 
 function matchesPrefix(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
@@ -100,5 +100,9 @@ export const config = {
     "/api/clinic/:path*",
     "/api/patients/:path*",
     "/api/pharmacy/:path*",
+    "/setup",
+    "/setup/:path*",
+    "/admin/:path*",
+    "/api/admin/:path*",
   ],
 };

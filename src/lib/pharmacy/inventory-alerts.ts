@@ -1,4 +1,5 @@
 import { isBatchExpired } from "@/lib/domain/fefo";
+import { getDbDateKeyMs, getIstCalendarDayStartMs } from "@/lib/domain/ist-date";
 
 export type MedicineStockStatus = "OUT_OF_STOCK" | "LOW_STOCK" | "OK";
 
@@ -68,10 +69,6 @@ export interface InventoryAlertsReport {
 
 const MS_PER_DAY = 86_400_000;
 
-function toUtcDayStartMs(date: Date): number {
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-}
-
 /**
  * Sums only actively sellable units:
  * excludes expired (`expiryDate <= today`), inactive, zero/negative, and doctor-sample batches.
@@ -122,7 +119,7 @@ export function evaluateInventoryAlerts(
   const today = options?.today ?? new Date();
   const rawWindow = options?.nearExpiryDays ?? 90;
   const nearExpiryDays = Math.min(Math.max(Math.floor(rawWindow), 1), 365);
-  const todayMs = toUtcDayStartMs(today);
+  const todayMs = getIstCalendarDayStartMs(today);
 
   const lowStockItems: LowStockAlertItem[] = [];
   const expiredBatches: ExpiryAlertBatchItem[] = [];
@@ -140,7 +137,7 @@ export function evaluateInventoryAlerts(
           b.availableUnits > 0 &&
           !isBatchExpired(b.expiryDate, today),
       )
-      .sort((a, b) => toUtcDayStartMs(a.expiryDate) - toUtcDayStartMs(b.expiryDate));
+      .sort((a, b) => getDbDateKeyMs(a.expiryDate) - getDbDateKeyMs(b.expiryDate));
 
     if (status === "OUT_OF_STOCK" || status === "LOW_STOCK") {
       const targetBufferUnits = Math.max(med.reorderLevelUnits * 2, med.unitsPerStrip);
@@ -171,7 +168,7 @@ export function evaluateInventoryAlerts(
       if (!batch.isActive || batch.availableUnits <= 0) {
         continue;
       }
-      const expMs = toUtcDayStartMs(batch.expiryDate);
+      const expMs = getDbDateKeyMs(batch.expiryDate);
       const daysRemaining = Math.round((expMs - todayMs) / MS_PER_DAY);
 
       if (daysRemaining <= 0) {

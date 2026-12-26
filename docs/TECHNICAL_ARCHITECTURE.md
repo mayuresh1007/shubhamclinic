@@ -38,9 +38,9 @@ src/
   lib/
     db.ts                   # Global singleton PrismaClient (@prisma/adapter-pg + pg, max 5, IPv4-first + c-ares fallback for Neon)
     auth/                   # password, session, edge-session, server-session (React cache()), request-surface, rbac, api-guard
-    domain/                 # app-surface, billing-math, fefo, invoice-number, opd-billing, erx-templates, tenant-display
+    domain/                 # app-surface, store-brand, tenant-brand-server, ist-date, salt-normalizer, upi, billing-math, fefo, invoice-number, opd-billing, erx-templates, tenant-display
     pharmacy/               # pos-domain, grn-domain, inventory-alerts + __tests__/
-    validation/             # compliance, rx-handoff (shared itemsJson contract), clinic, pharmacy
+    validation/             # admin, compliance, rx-handoff (shared itemsJson contract), clinic, pharmacy
 ```
 
 ---
@@ -70,9 +70,9 @@ src/
 
 ---
 
-## 3. PostgreSQL & Prisma Data Model (14 Core Tables)
+## 3. PostgreSQL & Prisma Data Model (15 Core Tables)
 
-Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All transactional/master tables include `tenantId` with leading composite indexes (`@@index([tenantId, ...])`), `Decimal(12, 2)` for currency, `Int` for base stock units, and `clientTxnId` + `syncStatus` (`SYNCED` / `PENDING` / `CONFLICT`) for offline sync readiness:
+Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tenant-scoped transactional/master tables include `tenantId` with leading composite indexes (`@@index([tenantId, ...])`), `Decimal(12, 2)` for currency, `Int` for base stock units, and `clientTxnId` + `syncStatus` (`SYNCED` / `PENDING` / `CONFLICT`) for offline sync readiness (Migration `0005_sprint1_setup_master_and_brand` added setup/UPI/prefix/threshold columns on `tenants`, Min/Max/rack/salt/chronic fields on `medicines`, and `global_medicine_catalog`):
 
 1. **`tenants`** (`Tenant`): Clinic & store profile, `gstin`, `stateCode` (`27`), `drugLicense20`/`20B`/`21`/`21B`, fiscal prefixes (`INV`, `OPD`).
 2. **`users`** (`User`): Staff accounts, `role`, `doctorQualification`, `medicalCouncilRegNo`, `tokenVersion`.
@@ -141,6 +141,13 @@ Defined in [schema.prisma](file:///d:/Ai/medical/prisma/schema.prisma). All tran
 | `/api/pharmacy/distributors/[id]` | `PATCH` | `inventory:grn \| tenant:manage` | Edit supplier details or toggle `isActive` (`DISTRIBUTOR_UPDATED` audit log) |
 | `/api/pharmacy/grn` | `GET`, `POST` | GET: `inventory:grn \| purchase_rates:read \| reports:gst`; POST: `inventory:grn` | List GRNs (cost fields gated on `purchase_rates:read`) / post GRN & upsert batches |
 | `/api/pharmacy/h1-register` | `GET` | `h1_register:read` | Fetch statutory Schedule H1 register rows |
+| `/api/admin/settings` | `GET`, `PATCH` | `tenant:manage` | Read/update single-store setup, GSTIN, DL `20`/`20B`/`21`/`21B`, prefixes, print default, UPI VPA & alert thresholds |
+| `/api/admin/staff` | `GET`, `POST` | `users:manage` | List/create staff accounts with `scrypt` hashed passwords |
+| `/api/admin/staff/[id]` | `PATCH` | `users:manage` | Update staff role/profile, deactivate, reset password, or revoke sessions (`tokenVersion++`) |
+| `/api/admin/audit-logs` | `GET` | `audit_logs:read` | Filter append-only `audit_logs` by action, entity type, and IST date range |
+| `/api/pharmacy/medicines` | `GET`, `POST` | `inventory:grn \| inventory:adjust \| tenant:manage` | List/create tenant medicines or browse `?source=global` Indian reference catalog |
+| `/api/pharmacy/medicines/[id]` | `PATCH` | `inventory:grn \| tenant:manage` | Edit medicine master attributes, recompute `normalizedSaltKey`, toggle `isActive` |
+| `/api/pharmacy/medicines/import` | `POST` | `inventory:grn \| tenant:manage` | Bulk-import selected `global_medicine_catalog` rows into tenant `medicines` |
 
 ---
 
